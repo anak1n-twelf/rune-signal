@@ -1,0 +1,1886 @@
+--!strict
+-- "Signal": the Home block and the New session screen in the OpenCode voice. Official 1.15
+-- only (home.main and new-session.composer.after, ui.* nodes and Images:CreateSurface).
+--
+-- Monochrome, e-ink style: one ink, OpenMono and the app's icons. Both screens share a hero:
+-- a faded number over a living background (ink aurora, a swarm of fine dots or contour lines)
+-- with up to six widgets on Home and four on New session from widgets.luau. The session square is the only colour: it glows
+-- while sessions think and fades to grey when they stop.
+
+local ui = require("@opencode/ui")
+local Widgets = require("./widgets")
+local Prefs = require("./prefs")
+
+local M = {}
+
+local DAY = 86400000
+local N = 84 -- 12 weeks of days kept for the grid
+
+local function parseHex(hex: string): (number, number, number)
+	local h = string.gsub(tostring(hex or ""), "#", "")
+	local r = tonumber(string.sub(h, 1, 2), 16) or 124
+	local g = tonumber(string.sub(h, 3, 4), 16) or 134
+	local b = tonumber(string.sub(h, 5, 6), 16) or 255
+	return r, g, b
+end
+
+function M.new(env: any)
+	local images = env.images
+	local system = env.system
+	local theme = env.theme
+	local sessions = env.sessions
+	local models = env.models
+	local i18n = env.i18n
+	local t = env.t
+	local tick = env.tick
+	local changed = env.changed
+	local prefs = env.prefs
+
+	local state: any = { cache = nil, fieldId = nil, fieldBuf = nil, lastDraft = 0, lastHome = 0 }
+
+	local function now(): number
+		return tonumber(system:Now()) or 0
+	end
+
+	local function accent(): (number, number, number)
+		return parseHex(tostring(theme:Resolve("accent") or "#7C86FF"))
+	end
+
+	local function hexA(r: number, g: number, b: number, a: number): any
+		return ui.hex(string.format("#%02X%02X%02X%02X", r, g, b, math.clamp(math.floor(a), 0, 255)))
+	end
+
+	local function modelName(provider: any, modelId: any): string
+		local ok, info = pcall(function()
+			return models:Get(tostring(provider or ""), tostring(modelId or ""))
+		end)
+		if ok and info and info.modelName then
+			return info.modelName
+		end
+		return tostring(modelId or provider or "?")
+	end
+
+	local function compact(value: number): string
+		return i18n:Number(value, { notation = "compact", style = "decimal", maxFraction = 1 })
+	end
+
+	local function money(value: number): string
+		return i18n:Number(value, {
+			style = "currency",
+			currency = "USD",
+			maxFraction = 2,
+			localePattern = true,
+		})
+	end
+
+	-- ── Token ledger ────────────────────────────────────────────────────────────────────────
+	-- Session.usage is the context size at a session's last step, not a running total, so
+	-- summing it jumps up and down. Real per-day totals come from the server's stats endpoint
+	-- (the one go-usage reads): finished days once, today every 15 s while shown and right
+	-- after a session stops thinking. Tokens are everything the provider processed: input,
+	-- output, reasoning and cache traffic, as go-usage counts them.
+
+	local server = env.server
+	local LEDGER_DAYS = 14
+	state.ledger = {}
+
+	local function processed(tokens: any): number
+		if type(tokens) ~= "table" then
+			return 0
+		end
+		local cache = if type(tokens.cache) == "table" then tokens.cache else {}
+		return (tonumber(tokens.input) or 0)
+			+ (tonumber(tokens.output) or 0)
+			+ (tonumber(tokens.reasoning) or 0)
+			+ (tonumber(cache.read) or 0)
+			+ (tonumber(cache.write) or 0)
+	end
+
+	local function fetchDay(from: number, to: number): any
+		local path = string.format("/api/experimental/session/stats?from=%d&to=%d&tools=none", from, to)
+		local ok, res = pcall(server.RequestAsync, server, "GET", path)
+		if not ok or type(res) ~= "table" or not res.ok or type(res.json) ~= "table" or type(res.json.data) ~= "table" then
+			return nil
+		end
+		local tokens, cost = 0, 0
+		local list = res.json.data.models
+		if type(list) == "table" then
+			for _, usage in list do
+				tokens += processed(usage.tokens)
+				cost += tonumber(usage.cost) or 0
+			end
+		end
+		return { tokens = tokens, cost = cost }
+	end
+
+	local function dayStart(nowMs: number): number
+		local offset = tonumber(system:UtcOffset(nowMs)) or 0
+		return math.floor((nowMs + offset * 1000) / DAY) * DAY - offset * 1000
+	end
+
+	local function refreshLedger()
+		if state.ledgerBusy then
+			return
+		end
+		state.ledgerBusy = true
+		local nowMs = now()
+		local today = dayStart(nowMs)
+		for i = 0, LEDGER_DAYS - 1 do
+			if state.disposed then
+				break
+			end
+			local from = today - i * DAY
+			if i == 0 or not state.ledger[from] then
+				local entry = fetchDay(from, if i == 0 then nowMs else from + DAY)
+				if entry then
+					state.ledger[from] = entry
+				elseif i == 0 then
+					break -- endpoint missing or server down: try again next round
+				end
+			end
+		end
+		state.ledgerBusy = false
+		state.cache = nil
+		changed:Fire()
+	end
+
+	if server then
+		task.spawn(function()
+			local lastAt = -math.huge
+			local lastBusy = 0
+			while not state.disposed do
+				local t0 = now()
+				local shown = t0 - state.lastHome < 1500 or t0 - state.lastDraft < 1500 or t0 - (state.lastPreview or 0) < 1500
+				local busy = state.busyCount or 0
+				if t0 - lastAt > (if shown then 15000 else 120000) or busy < lastBusy then
+					lastAt = t0
+					refreshLedger()
+				end
+				lastBusy = busy
+				task.wait(1)
+			end
+		end)
+	end
+
+	-- One scan of root sessions, cached for a second.
+	local function scan(nowMs: number, offset: number): any
+		local cache = state.cache
+		if cache and nowMs >= cache.at and nowMs - cache.at < 1000 then
+			return cache
+		end
+		local localNow = nowMs + offset * 1000
+		local todayLocal = math.floor(localNow / DAY) * DAY
+		local today = todayLocal - offset * 1000
+		local weekday = (math.floor(todayLocal / DAY) + 4) % 7 -- 0 = Sunday
+		local days = {}
+		for i = 1, N do
+			days[i] = { at = today - (N - i) * DAY, count = 0, tokens = 0, cost = 0 }
+		end
+		local hours = {}
+		for h = 0, 23 do
+			hours[h] = 0
+		end
+		local windowStart = today - (N - 1) * DAY
+		local hourStart = today - 29 * DAY
+		local byModel: any = {}
+		local statuses: any = {}
+		local todayMarks = {}
+		local projects: any = {}
+		local weekdays = {}
+		for d = 0, 6 do
+			weekdays[d] = 0
+		end
+		local busy = 0
+		local latest: any = nil
+		local recent = {}
+		for _, session in sessions:List({ server = "*" }) do
+			if session.parentId == nil then
+				local updated = tonumber(session.updated) or 0
+				if session.busy == true then
+					busy += 1
+				end
+				-- Context in use at the last step (what the Context tab shows), not a total.
+				local ctxTokens = 0
+				local u = session.usage
+				if type(u) == "table" then
+					ctxTokens = (tonumber(u.input) or 0) + (tonumber(u.output) or 0) + (tonumber(u.reasoning) or 0)
+						+ (tonumber(u.cacheRead) or 0) + (tonumber(u.cacheWrite) or 0)
+				end
+				local status = tostring(session.status or (if session.busy == true then "busy" else "idle"))
+				statuses[status] = (statuses[status] or 0) + 1
+				table.insert(recent, {
+					id = tostring(session.id),
+					serverId = session.serverId,
+					title = tostring(session.title or ""),
+					directory = tostring(session.directory or ""),
+					updated = updated,
+					busy = session.busy == true,
+					context = ctxTokens,
+					status = status,
+					usageProvider = session.usageProviderId or session.providerId,
+					usageModel = session.usageModelId or session.modelId,
+					provider = session.providerId,
+					modelId = session.modelId,
+				})
+				if not latest or updated > latest.updated then
+					latest = { title = tostring(session.title or ""), updated = updated }
+				end
+				if updated >= windowStart then
+					local index = math.clamp(math.floor((updated - windowStart) / DAY) + 1, 1, N)
+					local day = days[index]
+					day.count += 1
+					day.cost += tonumber(session.cost) or 0
+					if index == N then
+						table.insert(todayMarks, { at = ((updated + offset * 1000) % DAY) / DAY, busy = session.busy == true })
+					end
+					local wd = math.floor((updated + offset * 1000) / DAY + 4) % 7
+					weekdays[wd] += 1
+					if index > N - 7 then
+						local dir = tostring(session.directory or "")
+						local name = string.match(dir, "([^/\\]+)[/\\]*$") or dir
+						if name ~= "" then
+							projects[name] = (projects[name] or 0) + 1
+						end
+					end
+					if updated >= hourStart then
+						local hr = math.floor(((updated + offset * 1000) % DAY) / 3600000)
+						hours[hr] += 1
+					end
+					if index > N - 7 then
+						local key = tostring(session.providerId or "") .. "/" .. tostring(session.modelId or "")
+						local entry = byModel[key]
+						if not entry then
+							entry = { name = modelName(session.providerId, session.modelId), count = 0 }
+							byModel[key] = entry
+						end
+						entry.count += 1
+					end
+				end
+			end
+		end
+		-- Tokens (and cost, when known) come from the server's per-day ledger, never from
+		-- Session.usage, which is only the context at a session's last step.
+		for i = 1, N do
+			local entry = state.ledger[days[i].at]
+			if entry then
+				days[i].tokens = entry.tokens
+				days[i].cost = entry.cost
+			end
+		end
+		local cur = { tokens = 0, cost = 0, count = 0 }
+		local prev = { tokens = 0, cost = 0, count = 0 }
+		for i = N - 6, N do
+			cur.tokens += days[i].tokens
+			cur.cost += days[i].cost
+			cur.count += days[i].count
+		end
+		for i = N - 13, N - 7 do
+			prev.tokens += days[i].tokens
+			prev.cost += days[i].cost
+			prev.count += days[i].count
+		end
+		-- Streak: consecutive active days ending today, or yesterday if today is still empty.
+		local streak = 0
+		local from = if days[N].count > 0 then N else N - 1
+		for i = from, 1, -1 do
+			if days[i].count > 0 then
+				streak += 1
+			else
+				break
+			end
+		end
+		local best, run = 0, 0
+		local maxCount = 0
+		for i = 1, N do
+			if days[i].count > 0 then
+				run += 1
+				best = math.max(best, run)
+			else
+				run = 0
+			end
+			maxCount = math.max(maxCount, days[i].count)
+		end
+		local maxHour = 0
+		for h = 0, 23 do
+			maxHour = math.max(maxHour, hours[h])
+		end
+		local list = {}
+		for _, entry in byModel do
+			table.insert(list, entry)
+		end
+		table.sort(list, function(a: any, b: any)
+			return a.count > b.count
+		end)
+		local activeDays = 0
+		for i = N - 29, N do
+			if days[i].count > 0 then
+				activeDays += 1
+			end
+		end
+		table.sort(recent, function(a: any, b: any)
+			if a.busy ~= b.busy then
+				return a.busy
+			end
+			return a.updated > b.updated
+		end)
+		while #recent > 12 do
+			table.remove(recent)
+		end
+		for _, item in recent do
+			item.model = modelName(item.provider, item.modelId)
+		end
+		local projectList = {}
+		for name, count in projects do
+			table.insert(projectList, { name = name, count = count })
+		end
+		table.sort(projectList, function(a: any, b: any)
+			return a.count > b.count
+		end)
+		local context = nil
+		local top = recent[1]
+		if top and top.context > 0 then
+			local ok, info = pcall(function()
+				return models:Get(tostring(top.usageProvider or ""), tostring(top.usageModel or ""))
+			end)
+			local limit = if ok and info and info.contextLimit then tonumber(info.contextLimit) or 0 else 0
+			context = { used = top.context, limit = limit, title = top.title, model = top.model }
+		end
+		state.cache = {
+			recent = recent,
+			statuses = statuses,
+			todayMarks = todayMarks,
+			projects = projectList,
+			weekdays = weekdays,
+			context = context,
+			at = nowMs,
+			offset = offset,
+			weekday = weekday,
+			days = days,
+			hours = hours,
+			maxHour = maxHour,
+			maxCount = maxCount,
+			cur = cur,
+			prev = prev,
+			today = days[N],
+			streak = streak,
+			best = best,
+			busy = busy,
+			latest = latest,
+			models = list,
+			avg = (days[N].count + (function()
+				local sum = 0
+				for i = N - 29, N - 1 do
+					sum += days[i].count
+				end
+				return sum
+			end)()) / 30,
+			activeDays = activeDays,
+		}
+		return state.cache
+	end
+
+	local function localParts(nowMs: number, offset: number): (number, number)
+		local ms = (nowMs + offset * 1000) % DAY
+		return math.floor(ms / 3600000), math.floor((ms % 3600000) / 60000)
+	end
+
+	local function timeOfDay(hour: number): string
+		if hour < 5 then
+			return "night"
+		elseif hour < 12 then
+			return "morning"
+		elseif hour < 19 then
+			return "afternoon"
+		end
+		return "evening"
+	end
+
+	local function greeting(p: any, hour: number): string
+		if p.titleText ~= "" then
+			return p.titleText
+		end
+		if p.userName ~= "" then
+			return t("greeting." .. timeOfDay(hour)) .. ", " .. p.userName
+		end
+		return i18n:Date(now(), "monthDay")
+	end
+
+	local function ago(nowMs: number, at: number): string
+		local mins = math.max(0, math.floor((nowMs - at) / 60000))
+		if mins < 60 then
+			return t("signal.ago.m", { n = math.max(1, mins) })
+		elseif mins < 1440 then
+			return t("signal.ago.h", { n = math.floor(mins / 60) })
+		end
+		return t("signal.ago.d", { n = math.floor(mins / 1440) })
+	end
+
+	local function delta(cur: number, prev: number): string
+		if prev <= 0 then
+			return "–"
+		end
+		local pct = math.floor((cur - prev) / prev * 100 + 0.5)
+		if pct >= 1000 then
+			return ">999%"
+		end
+		return (if pct > 0 then "+" else "") .. tostring(pct) .. "%"
+	end
+
+	local INK = "text-strong"
+
+	local function label(text: string, extra: any?): any
+		local props: any = {
+			size = 10,
+			weight = "medium",
+			tracking = 0.16,
+			mono = true,
+			color = "text-muted",
+			noWrap = true,
+		}
+		if extra then
+			for k, v in extra do
+				props[k] = v
+			end
+		end
+		return ui.text(text, props)
+	end
+
+	local function iconLabel(icon: string, text: string): any
+		return ui.row({ gap = 6, align = "center" }, {
+			ui.icon(icon, { size = 12, color = "text-muted" }),
+			label(text),
+		})
+	end
+
+	local function rule(): any
+		return ui.box({ w = "full", h = 1, fill = "border-weak" })
+	end
+
+	local function inkRgb(): (number, number, number)
+		return parseHex(tostring(theme:Resolve(INK) or "#202020"))
+	end
+
+	-- Plugin-owned GPU surfaces, one per key.
+	local function surface(key: string, w: number, h: number): any
+		state.surf = state.surf or {}
+		local s = state.surf[key]
+		if s and s.w == w and s.h == h then
+			return s
+		end
+		if s then
+			images:Release(s.id)
+		end
+		local id = images:CreateSurface(w, h)
+		if not id then
+			state.surf[key] = nil
+			return nil
+		end
+		s = { id = id, w = w, h = h, buf = buffer.create(w * h * 4), sig = "" }
+		state.surf[key] = s
+		return s
+	end
+
+	-- ── Dials ───────────────────────────────────────────────────────────────────────────────
+	-- Instrument dials drawn at 2x in one ink: a hairline track plus either ink arcs (shares) or
+	-- tick marks (one per day). Redrawn only when their data or the theme changes.
+
+	local DIAL_PX = 176
+	local DIAL_PT = 88
+
+	local function dial(key: string, spec: any): any
+		local s = surface("dial:" .. key, DIAL_PX, DIAL_PX)
+		if not s then
+			return nil
+		end
+		local ir, ig, ib = inkRgb()
+		local parts = { string.format("%d,%d,%d", ir, ig, ib), spec.kind }
+		for _, v in spec.values do
+			table.insert(parts, string.format("%.3f", v))
+		end
+		local sig = table.concat(parts, "|")
+		if s.sig == sig then
+			return s.id
+		end
+		local size = DIAL_PX
+		local c = (size - 1) / 2
+		local radius = size * 0.40
+		local buf = s.buf
+		-- Arc spans for "arcs": cumulative shares with a hairline gap, each a lighter ink.
+		local spans = {}
+		if spec.kind == "arcs" then
+			local acc = 0
+			for i, v in spec.values do
+				if v > 0 then
+					local gap = if #spec.values > 1 then 0.014 else 0
+					table.insert(spans, { from = acc + gap / 2, to = acc + v - gap / 2, a = math.max(70, 255 - (i - 1) * 55) })
+				end
+				acc += v
+			end
+		end
+		local ticks = spec.ticks or 30
+		local filled = spec.filled or 0
+		for y = 0, size - 1 do
+			for x = 0, size - 1 do
+				local dx, dy = x - c, y - c
+				local d = math.sqrt(dx * dx + dy * dy)
+				local ang = math.atan2(dx, -dy)
+				if ang < 0 then
+					ang += math.pi * 2
+				end
+				local at = ang / (math.pi * 2)
+				local a = 0
+				if spec.kind == "arcs" then
+					local track = math.clamp(1.2 - math.abs(d - radius), 0, 1) * 40
+					a = track
+					local cover = math.clamp(size * 0.022 - math.abs(d - radius) + 0.5, 0, 1)
+					if cover > 0 then
+						for _, sp in spans do
+							if at >= sp.from and at <= sp.to then
+								a = math.max(a, cover * sp.a)
+								break
+							end
+						end
+					end
+				else
+					-- Ticks: short radial strokes; filled ones are long and solid.
+					local slot = at * ticks
+					local idx = math.floor(slot + 0.5) % ticks
+					local off = math.abs(slot - math.floor(slot + 0.5)) * (2 * math.pi * radius / ticks)
+					local width = math.clamp(1.6 - off, 0, 1)
+					local on = idx < filled
+					local inner = if on then radius - size * 0.07 else radius - size * 0.03
+					local radial = math.clamp(math.min(d - inner, radius + 1 - d) + 0.5, 0, 1)
+					a = width * radial * (if on then 255 else 60)
+				end
+				buffer.writeu32(
+					buf,
+					(y * size + x) * 4,
+					ir + ig * 256 + ib * 65536 + math.clamp(math.floor(a), 0, 255) * 16777216
+				)
+			end
+		end
+		images:UpdateRgba(s.id, buf, size, size)
+		s.sig = sig
+		return s.id
+	end
+
+	-- ── Cards ───────────────────────────────────────────────────────────────────────────────
+	-- Every widget is the same card: title on top, a body of one fixed height and one caption
+	-- line. Equal widths and heights are what make a mixed grid read as one calm surface.
+
+	local CELL_W = 188
+	local BODY_H = 112
+	local CELL_GAP = 28
+	local ROW_GAP = 30
+	-- Depth: each card sits on a soft raised plate above the living field.
+	local PLATE_PX = 14
+	local PLATE_PY = 16
+	local PLATE_GAP = 14
+	local PLATE_RADIUS = 14
+
+	local function card(c: any): any
+		local v = c.valign or "center"
+		local foot = {}
+		if c.caption and c.caption ~= "" then
+			table.insert(foot, ui.text(c.caption, {
+				size = 11,
+				mono = true,
+				color = "text-weak",
+				noWrap = true,
+				truncate = true,
+				maxW = CELL_W,
+				textAlign = "center",
+			}))
+		end
+		-- Everything centred in its cell: narrow bodies (a dial, the month) keep the same
+		-- margins to their neighbours as wide ones, so no card looks set apart.
+		local content = ui.col({ w = CELL_W, gap = 12, align = "center" }, {
+			iconLabel(c.icon or "status", c.title or ""),
+			ui.col({
+				w = "full",
+				h = BODY_H,
+				align = "center",
+				justify = if v == "top" then "start" elseif v == "bottom" then "end" else "center",
+			}, { c.body }),
+			ui.row({ w = "full", h = 14, justify = "center" }, foot),
+		})
+		if not state.depth then
+			return content
+		end
+		return ui.box({ w = CELL_W + PLATE_PX * 2 }, {
+			ui.box({
+				pin = { left = 0, top = 0, right = 0, bottom = 0 },
+				radius = PLATE_RADIUS,
+				fill = "bg-base",
+				opacity = 0.86,
+				border = "border-weak",
+				shadow = "floating",
+			}),
+			ui.box({
+				pin = { left = 0, top = 0, right = 0, bottom = 0 },
+				radius = PLATE_RADIUS,
+				-- Dark themes lift the plate a step above the page; light ones stay paper white.
+				fill = if theme:IsDark() then "surface-hover" else nil,
+			}),
+			ui.box({ px = PLATE_PX, py = PLATE_PY }, { content }),
+		})
+	end
+
+	local function dialBlock(key: string, spec: any, value: string, sub: string, icon: string, title: string, caption: string): any
+		local id = dial(key, spec)
+		local face = {}
+		if id then
+			table.insert(face, ui.image({ image = id, w = DIAL_PT, h = DIAL_PT, fit = "fill", pin = { left = 0, top = 0 } }))
+		end
+		table.insert(face, ui.col({ w = DIAL_PT, h = DIAL_PT, align = "center", justify = "center", gap = 0, pin = { left = 0, top = 0 } }, {
+			ui.text(value, {
+				size = if #value >= 5 then 13 else 16,
+				weight = "medium",
+				mono = true,
+				tabular = true,
+				color = INK,
+				opacity = 0.8,
+				noWrap = true,
+			}),
+			ui.text(sub, { size = 9, mono = true, color = "text-muted", noWrap = true }),
+		}))
+		return card({ icon = icon, title = title, body = ui.box({ w = DIAL_PT, h = DIAL_PT }, face), caption = caption })
+	end
+
+	-- 14 days as hairline bars in ink; today solid.
+	local function miniBars(s: any): any
+		local maxV = 0
+		for i = N - 13, N do
+			maxV = math.max(maxV, s.days[i].count)
+		end
+		local bars = {}
+		for i = N - 13, N do
+			local day = s.days[i]
+			local hgt = if maxV > 0 and day.count > 0 then math.max(3, math.floor(day.count / maxV * 24 + 0.5)) else 1
+			table.insert(bars, ui.box({
+				w = 3,
+				h = hgt,
+				fill = INK,
+				opacity = if i == N then 0.9 elseif day.count > 0 then 0.35 else 0.15,
+				help = i18n:Date(day.at, "monthDay") .. " · " .. t("content.sessions", { count = day.count }),
+			}))
+		end
+		return ui.row({ gap = 5, h = 24, align = "end", justify = "center" }, bars)
+	end
+
+	-- ── Colour ──────────────────────────────────────────────────────────────────────────────
+
+	local function pickColor(name: string, custom: string): (number, number, number)
+		if name == "ink" then
+			return inkRgb()
+		elseif name == "custom" then
+			return parseHex(custom)
+		end
+		return parseHex(Prefs.COLORS[name] or "#3FB950")
+	end
+
+	-- The session square: the status colour while busy (breathing), fading to grey once
+	-- the last session stops; plain grey when idle.
+	local function statusDot(p: any, busy: boolean, size: number, fade: boolean, still: boolean): any
+		local cr, cg, cb = pickColor(p.statusColor, p.statusHex)
+		local gr, gg, gb = parseHex(tostring(theme:Resolve("text-muted") or "#808080"))
+		local mix = 0
+		if busy then
+			mix = 1
+		elseif fade and state.lastBusyAt and p.fadeSeconds > 0 then
+			mix = math.clamp(1 - (now() - state.lastBusyAt) / (p.fadeSeconds * 1000), 0, 1)
+		end
+		local function lerp(a: number, b: number): number
+			return a + (b - a) * mix
+		end
+		local opacity = 1
+		if busy and not still then
+			opacity = 0.6 + 0.4 * (0.5 + 0.5 * math.sin(os.clock() * 4))
+		end
+		return ui.box({
+			w = size,
+			h = size,
+			radius = 1,
+			fill = hexA(math.floor(lerp(gr, cr)), math.floor(lerp(gg, cg)), math.floor(lerp(gb, cb)), 255),
+			opacity = opacity,
+		})
+	end
+
+	-- ── Living backgrounds ──────────────────────────────────────────────────────────────────
+	-- All three share the same drifting "clouds" (a few moving gaussians), so they move alike:
+	-- aurora draws the clouds as soft mist, swarm lights fine dots that ride a flow field where
+	-- the clouds pass, contours bend hairlines around them.
+
+	local CLOUDS = {
+		{ sx = 0.21, sy = 0.37, px = 0.0, py = 1.1, k = 1.0 },
+		{ sx = 0.17, sy = 0.29, px = 2.1, py = 0.4, k = 0.7 },
+		{ sx = 0.26, sy = 0.33, px = 4.2, py = 2.6, k = 0.85 },
+		{ sx = 0.13, sy = 0.41, px = 5.3, py = 3.7, k = 0.55 },
+	}
+
+	local function cloudCenters(time: number): { any }
+		local centers = {}
+		for i, c in CLOUDS do
+			centers[i] = {
+				x = 0.5 + 0.38 * math.sin(time * c.sx + c.px),
+				y = 0.5 + 0.24 * math.sin(time * c.sy + c.py),
+				k = c.k,
+			}
+		end
+		return centers
+	end
+
+	local function cloud(centers: { any }, u: number, v: number): number
+		local w = 0
+		for _, c in centers do
+			local dx = (u - c.x) * (state.bgW or 560) / (state.bgH or 180) * 0.77
+			local dy = v - c.y
+			w += math.exp(-(dx * dx + dy * dy) * 8) * c.k
+		end
+		return math.clamp(w, 0, 1)
+	end
+
+	-- Depth: the field melts away toward the block's edges, so it reads as far behind the cards.
+	local function depthFade(u: number, v: number): number
+		if not state.depth then
+			return 1
+		end
+		local fu = math.clamp(math.min(u, 1 - u) / 0.18, 0, 1)
+		local fv = math.clamp(math.min(v, 1 - v) / 0.24, 0, 1)
+		return fu * fu * (3 - 2 * fu) * fv * fv * (3 - 2 * fv)
+	end
+
+	local function edge(u: number, v: number): number
+		return (math.sin(u * math.pi) ^ 0.8) * (math.sin(math.clamp(v, 0, 1) * math.pi) ^ 1.4) * depthFade(u, v)
+	end
+
+		local function aurora(key: string, time: number, strength: number, r: number, g: number, b: number): any
+		local AUR_W, AUR_H = state.bgW // 4, state.bgH // 4
+		local s = surface("aurora:" .. key, AUR_W, AUR_H)
+		if not s then
+			return nil
+		end
+		local maxA = (if theme:IsDark() then 70 else 52) * strength
+		local centers = cloudCenters(time)
+		local buf = s.buf
+		for y = 0, AUR_H - 1 do
+			local v = (y + 0.5) / AUR_H
+			for x = 0, AUR_W - 1 do
+				local u = (x + 0.5) / AUR_W
+				local a = math.clamp(cloud(centers, u, v) * edge(u, v) * maxA, 0, 255)
+				buffer.writeu32(buf, (y * AUR_W + x) * 4, r + g * 256 + b * 65536 + math.floor(a) * 16777216)
+			end
+		end
+		images:UpdateRgba(s.id, buf, AUR_W, AUR_H)
+		return s.id
+	end
+
+		local function swarm(key: string, time: number, strength: number, r: number, g: number, b: number, still: boolean): any
+		local SW_W, SW_H = state.bgW, state.bgH
+		local SW_N = math.floor(1500 * SW_H / 180)
+		local s = surface("swarm:" .. key, SW_W, SW_H)
+		if not s then
+			return nil
+		end
+		state.swarm = state.swarm or {}
+		local sw = state.swarm[key]
+		if sw and #sw.x ~= SW_N then
+			sw = nil
+		end
+		if not sw then
+			sw = { x = {}, y = {}, last = os.clock(), seed = 12345 }
+			state.swarm[key] = sw
+		end
+		local function rnd(): number
+			sw.seed = (sw.seed * 16807) % 2147483647
+			return sw.seed / 2147483647
+		end
+		if #sw.x == 0 then
+			for i = 1, SW_N do
+				sw.x[i] = rnd() * SW_W
+				sw.y[i] = rnd() * SW_H
+			end
+		end
+		local clock = os.clock()
+		local dt = if still then 0 else math.clamp(clock - sw.last, 0, 0.1)
+		sw.last = clock
+		local buf = s.buf
+		buffer.fill(buf, 0, 0)
+		local centers = cloudCenters(time)
+		local maxA = (if theme:IsDark() then 230 else 200) * strength
+		local base = r + g * 256 + b * 65536
+		local speed = 5 * (if state.busyNow then 2.2 else 1)
+		-- Each dot lives about 12 s, then reappears somewhere random, so the spread stays even.
+		local respawn = dt / 12
+		local xs, ys = sw.x, sw.y
+		local t1, t2, t3 = time * 0.35, time * 0.27, time * 0.19
+		for i = 1, SW_N do
+			local x, y = xs[i], ys[i]
+			-- Curl noise: the velocity is the rotated gradient of a drifting potential, so the flow
+			-- has no sinks and dots swirl in eddies instead of piling up on one side.
+			local px, py = x / SW_H, y / SW_H
+			local a1, b1 = 3.1 * px + t1, 2.3 * py - t2
+			local a2 = 1.7 * (px + py) + t3
+			local a3 = 4.3 * py + 1.3 * px - t1
+			local dpx = 3.1 * math.cos(a1) * math.cos(b1) + 1.7 * math.cos(a2) * 0.8 - 1.3 * math.sin(a3) * 0.5
+			local dpy = -2.3 * math.sin(a1) * math.sin(b1) + 1.7 * math.cos(a2) * 0.8 - 4.3 * math.sin(a3) * 0.5
+			x = (x + dpy * speed * dt) % SW_W
+			y = (y - dpx * speed * dt) % SW_H
+			if rnd() < respawn then
+				x, y = rnd() * SW_W, rnd() * SW_H
+			end
+			xs[i], ys[i] = x, y
+			local u, v = x / SW_W, y / SW_H
+			local a = (0.12 + 0.88 * cloud(centers, u, v)) * edge(u, v) * maxA
+			if a >= 1 then
+				buffer.writeu32(buf, (math.floor(y) * SW_W + math.floor(x)) * 4, base + math.floor(math.min(a, 255)) * 16777216)
+			end
+		end
+		images:UpdateRgba(s.id, buf, SW_W, SW_H)
+		return s.id
+	end
+
+		local function contours(key: string, time: number, strength: number, r: number, g: number, b: number): any
+		local CT_W, CT_H = state.bgW, state.bgH
+		local CT_LINES = math.floor(13 * CT_H / 180 + 0.5)
+		local s = surface("contours:" .. key, CT_W, CT_H)
+		if not s then
+			return nil
+		end
+		local buf = s.buf
+		buffer.fill(buf, 0, 0)
+		local centers = cloudCenters(time)
+		local maxA = (if theme:IsDark() then 120 else 100) * strength
+		local base = r + g * 256 + b * 65536
+		local function put(x: number, y: number, a: number)
+			if y >= 0 and y < CT_H and a >= 1 then
+				local at = (y * CT_W + x) * 4
+				local old = bit32.rshift(buffer.readu32(buf, at), 24)
+				buffer.writeu32(buf, at, base + math.floor(math.min(255, math.max(old, a))) * 16777216)
+			end
+		end
+		for line = 1, CT_LINES do
+			local v0 = (line - 0.5) / CT_LINES
+			for x = 0, CT_W - 1 do
+				local u = (x + 0.5) / CT_W
+				local lift = cloud(centers, u, v0)
+				local v = v0
+					+ math.sin(u * 6.2 + time * 0.5 + line * 0.7) * 0.035
+					+ math.sin(u * 13.0 - time * 0.3 + line) * 0.012
+					- lift * 0.09
+				local y = v * CT_H
+				local yi = math.floor(y)
+				local f = y - yi
+				local a = (0.25 + 0.75 * lift) * edge(u, v0) * maxA
+				put(x, yi, a * (1 - f))
+				put(x, yi + 1, a * f)
+			end
+		end
+		images:UpdateRgba(s.id, buf, CT_W, CT_H)
+		return s.id
+	end
+
+	-- Writes ink at (x, y), keeping the stronger of the old and new alpha.
+	local function plot(buf: buffer, w: number, h: number, base: number, x: number, y: number, a: number)
+		if state.depth then
+			a *= depthFade((x + 0.5) / w, (y + 0.5) / h)
+		end
+		if x >= 0 and x < w and y >= 0 and y < h and a >= 1 then
+			local at = (y * w + x) * 4
+			local old = bit32.rshift(buffer.readu32(buf, at), 24)
+			if a > old then
+				buffer.writeu32(buf, at, base + math.floor(math.min(255, a)) * 16777216)
+			end
+		end
+	end
+
+	-- Halftone: a print dot screen whose dots swell where the clouds pass.
+	local HT_STEP = 8
+	local function halftone(key: string, time: number, strength: number, r: number, g: number, b: number): any
+		local HT_W, HT_H = state.bgW, state.bgH
+		local s = surface("halftone:" .. key, HT_W, HT_H)
+		if not s then
+			return nil
+		end
+		local buf = s.buf
+		buffer.fill(buf, 0, 0)
+		local centers = cloudCenters(time)
+		local maxA = (if theme:IsDark() then 80 else 70) * strength
+		local base = r + g * 256 + b * 65536
+		for cy = HT_STEP / 2, HT_H, HT_STEP do
+			local v = cy / HT_H
+			for cx = HT_STEP / 2, HT_W, HT_STEP do
+				local u = cx / HT_W
+				local e = edge(u, v)
+				local rad = (0.3 + cloud(centers, u, v) * 2.6) * e
+				if rad > 0.3 then
+					local x0, x1 = math.floor(cx - rad), math.ceil(cx + rad)
+					local y0, y1 = math.floor(cy - rad), math.ceil(cy + rad)
+					for y = y0, y1 do
+						for x = x0, x1 do
+							local dx, dy = x + 0.5 - cx, y + 0.5 - cy
+							local cover = math.clamp(rad - math.sqrt(dx * dx + dy * dy) + 0.5, 0, 1)
+							plot(buf, HT_W, HT_H, base, x, y, cover * maxA)
+						end
+					end
+				end
+			end
+		end
+		images:UpdateRgba(s.id, buf, HT_W, HT_H)
+		return s.id
+	end
+
+	-- Dither: the clouds through a 4x4 Bayer matrix in chunky 1-bit pixels, risograph style.
+	local BAYER = { 0, 8, 2, 10, 12, 4, 14, 6, 3, 11, 1, 9, 15, 7, 13, 5 }
+	local DT_CELL = 3
+	local function dither(key: string, time: number, strength: number, r: number, g: number, b: number): any
+		local DT_COLS, DT_ROWS = state.bgW // DT_CELL, state.bgH // DT_CELL
+		local w, h = DT_COLS * DT_CELL, DT_ROWS * DT_CELL
+		local s = surface("dither:" .. key, w, h)
+		if not s then
+			return nil
+		end
+		local buf = s.buf
+		buffer.fill(buf, 0, 0)
+		local centers = cloudCenters(time)
+		local px = r + g * 256 + b * 65536 + math.floor(math.clamp((if theme:IsDark() then 60 else 50) * strength, 0, 255)) * 16777216
+		for cy = 0, DT_ROWS - 1 do
+			local v = (cy + 0.5) / DT_ROWS
+			for cx = 0, DT_COLS - 1 do
+				local u = (cx + 0.5) / DT_COLS
+				local value = cloud(centers, u, v) * edge(u, v) * 0.9
+				if value > (BAYER[(cy % 4) * 4 + (cx % 4) + 1] + 0.5) / 16 then
+					for y = cy * DT_CELL, cy * DT_CELL + DT_CELL - 1 do
+						for x = cx * DT_CELL, cx * DT_CELL + DT_CELL - 1 do
+							buffer.writeu32(buf, (y * w + x) * 4, px)
+						end
+					end
+				end
+			end
+		end
+		images:UpdateRgba(s.id, buf, w, h)
+		return s.id
+	end
+
+	-- Ripple: wavefronts from three drifting sources that cross and interfere, like rain on ink.
+		local function ripple(key: string, time: number, strength: number, r: number, g: number, b: number): any
+		-- Each source draws its own thin rings that fade with distance; where they overlap the
+		-- stronger ring wins, so crossings read as clean moiré instead of blotches.
+		local RP_W, RP_H = state.bgW // 2, state.bgH // 2
+		local s = surface("ripple:" .. key, RP_W, RP_H)
+		if not s then
+			return nil
+		end
+		local buf = s.buf
+		local centers = cloudCenters(time * 0.6)
+		local maxA = (if theme:IsDark() then 110 else 90) * strength
+		local base = r + g * 256 + b * 65536
+		local phase = time * 2.4
+		local k = math.pi * 2 / 13 -- one ring every 13 canvas pixels
+		local reach = RP_H * 0.55
+		local src = {}
+		for i = 1, 3 do
+			src[i] = { x = centers[i].x * RP_W, y = centers[i].y * RP_H, p = phase + i * 2.1 }
+		end
+		for y = 0, RP_H - 1 do
+			local v = (y + 0.5) / RP_H
+			for x = 0, RP_W - 1 do
+				local u = (x + 0.5) / RP_W
+				local best = 0
+				for i = 1, 3 do
+					local c = src[i]
+					local dx, dy = x - c.x, y - c.y
+					local d = math.sqrt(dx * dx + dy * dy)
+					if d < reach then
+						local ring = math.clamp((math.sin(d * k - c.p) - 0.82) / 0.18, 0, 1)
+						local fade = 1 - d / reach
+						best = math.max(best, ring * fade * fade)
+					end
+				end
+				local a = best * edge(u, v) * maxA
+				buffer.writeu32(buf, (y * RP_W + x) * 4, base + math.floor(a) * 16777216)
+			end
+		end
+		images:UpdateRgba(s.id, buf, RP_W, RP_H)
+		return s.id
+	end
+
+	-- Constellation: slow points joined by hairlines when they drift close; brighter in the clouds.
+	local CN_LINK = 78
+	local function constellation(key: string, time: number, strength: number, r: number, g: number, b: number, still: boolean): any
+		local CN_W, CN_H = state.bgW, state.bgH
+		local CN_N = math.floor(56 * CN_H / 180)
+		local s = surface("constellation:" .. key, CN_W, CN_H)
+		if not s then
+			return nil
+		end
+		state.stars = state.stars or {}
+		local st = state.stars[key]
+		if st and #st.x ~= CN_N then
+			st = nil
+		end
+		if not st then
+			local seed = 4242
+			local function rnd(): number
+				seed = (seed * 16807) % 2147483647
+				return seed / 2147483647
+			end
+			st = { x = {}, y = {}, vx = {}, vy = {}, last = os.clock() }
+			for i = 1, CN_N do
+				st.x[i], st.y[i] = rnd() * CN_W, rnd() * CN_H
+				local ang = rnd() * math.pi * 2
+				st.vx[i], st.vy[i] = math.cos(ang) * 6, math.sin(ang) * 3.5
+			end
+			state.stars[key] = st
+		end
+		local clock = os.clock()
+		local dt = if still then 0 else math.clamp(clock - st.last, 0, 0.1) * (if state.busyNow then 2 else 1)
+		st.last = clock
+		local buf = s.buf
+		buffer.fill(buf, 0, 0)
+		local centers = cloudCenters(time)
+		local maxA = (if theme:IsDark() then 200 else 170) * strength
+		local base = r + g * 256 + b * 65536
+		local xs, ys = st.x, st.y
+		local glow = {}
+		for i = 1, CN_N do
+			xs[i] = (xs[i] + st.vx[i] * dt) % CN_W
+			ys[i] = (ys[i] + st.vy[i] * dt) % CN_H
+			local u, v = xs[i] / CN_W, ys[i] / CN_H
+			glow[i] = (0.3 + 0.7 * cloud(centers, u, v)) * edge(u, v)
+		end
+		for i = 1, CN_N - 1 do
+			for j = i + 1, CN_N do
+				local dx, dy = xs[j] - xs[i], ys[j] - ys[i]
+				local d = math.sqrt(dx * dx + dy * dy)
+				if d < CN_LINK then
+					local a = (1 - d / CN_LINK) * math.min(glow[i], glow[j]) * maxA * 0.45
+					if a >= 1 then
+						local steps = math.ceil(d)
+						for k = 0, steps do
+							local f = k / steps
+							plot(buf, CN_W, CN_H, base, math.floor(xs[i] + dx * f), math.floor(ys[i] + dy * f), a)
+						end
+					end
+				end
+			end
+		end
+		for i = 1, CN_N do
+			local x, y = math.floor(xs[i]), math.floor(ys[i])
+			local a = glow[i] * maxA
+			plot(buf, CN_W, CN_H, base, x, y, a)
+			plot(buf, CN_W, CN_H, base, x + 1, y, a)
+			plot(buf, CN_W, CN_H, base, x, y + 1, a)
+			plot(buf, CN_W, CN_H, base, x + 1, y + 1, a)
+		end
+		images:UpdateRgba(s.id, buf, CN_W, CN_H)
+		return s.id
+	end
+
+	-- Seeded random numbers kept per effect, so a layer looks the same each time it opens.
+	local function seeded(seed: number): () -> number
+		local s = seed
+		return function(): number
+			s = (s * 16807) % 2147483647
+			return s / 2147483647
+		end
+	end
+
+	-- Ink rain: thin streaks fall at their own pace, a bright head and a fading tail, heavier
+	-- where the clouds pass.
+	local function rain(key: string, time: number, strength: number, r: number, g: number, b: number): any
+		local W, H = state.bgW, state.bgH
+		local s = surface("rain:" .. key, W, H)
+		if not s then
+			return nil
+		end
+		state.rain = state.rain or {}
+		local count = math.floor(110 * W / 560)
+		local drops = state.rain[key]
+		if not drops or #drops ~= count then
+			local rnd = seeded(777)
+			drops = {}
+			for i = 1, count do
+				drops[i] = { x = math.floor(rnd() * W), speed = 30 + rnd() * 55, len = 10 + rnd() * 26, phase = rnd() * 400 }
+			end
+			state.rain[key] = drops
+		end
+		local buf = s.buf
+		buffer.fill(buf, 0, 0)
+		local centers = cloudCenters(time)
+		local maxA = (if theme:IsDark() then 150 else 125) * strength
+		local base = r + g * 256 + b * 65536
+		for _, d in drops do
+			local span = H + d.len
+			local head = (time * d.speed + d.phase) % span - d.len * 0.2
+			local u = (d.x + 0.5) / W
+			local weight = 0.25 + 0.75 * cloud(centers, u, math.clamp(head / H, 0, 1))
+			for k = 0, math.floor(d.len) do
+				local y = math.floor(head - k)
+				if y >= 0 and y < H then
+					local fade = (1 - k / d.len) ^ 1.6
+					plot(buf, W, H, base, d.x, y, fade * weight * edge(u, y / H) * maxA)
+				end
+			end
+		end
+		images:UpdateRgba(s.id, buf, W, H)
+		return s.id
+	end
+
+	-- Lattice: a fine even grid of points that the clouds pull and bend, like cloth over weights.
+	local function lattice(key: string, time: number, strength: number, r: number, g: number, b: number): any
+		local W, H = state.bgW, state.bgH
+		local s = surface("lattice:" .. key, W, H)
+		if not s then
+			return nil
+		end
+		local buf = s.buf
+		buffer.fill(buf, 0, 0)
+		local centers = cloudCenters(time)
+		local maxA = (if theme:IsDark() then 170 else 150) * strength
+		local base = r + g * 256 + b * 65536
+		local step = 10
+		for gy = step / 2, H, step do
+			for gx = step / 2, W, step do
+				local x, y = gx, gy
+				local pull = 0
+				for _, c in centers do
+					local cx, cy = c.x * W, c.y * H
+					local dx, dy = cx - gx, cy - gy
+					local w = math.exp(-(dx * dx + dy * dy) / (H * H * 0.08)) * c.k
+					x += dx * w * 0.35
+					y += dy * w * 0.35
+					pull += w
+				end
+				local u, v = gx / W, gy / H
+				local a = (0.3 + 0.7 * math.clamp(pull, 0, 1)) * edge(u, v) * maxA
+				-- Bilinear splat: the point lands between pixels, so it glides instead of hopping.
+				local ix, iy = math.floor(x), math.floor(y)
+				local fx, fy = x - ix, y - iy
+				plot(buf, W, H, base, ix, iy, a * (1 - fx) * (1 - fy))
+				plot(buf, W, H, base, ix + 1, iy, a * fx * (1 - fy))
+				plot(buf, W, H, base, ix, iy + 1, a * (1 - fx) * fy)
+				plot(buf, W, H, base, ix + 1, iy + 1, a * fx * fy)
+			end
+		end
+		images:UpdateRgba(s.id, buf, W, H)
+		return s.id
+	end
+
+	-- Scan: faint CRT hairlines with a soft bright band that sweeps down, brighter in the clouds.
+	local function scanlines(key: string, time: number, strength: number, r: number, g: number, b: number): any
+		local W, H = state.bgW // 2, state.bgH // 2
+		local s = surface("scan:" .. key, W, H)
+		if not s then
+			return nil
+		end
+		local buf = s.buf
+		buffer.fill(buf, 0, 0)
+		local centers = cloudCenters(time)
+		local maxA = (if theme:IsDark() then 110 else 95) * strength
+		local base = r + g * 256 + b * 65536
+		local band = (time * 0.18 % 1.3 - 0.15) * H
+		for y = 0, H - 1, 3 do
+			local v = (y + 0.5) / H
+			local glow = math.exp(-((y - band) / (H * 0.09)) ^ 2)
+			for x = 0, W - 1 do
+				local u = (x + 0.5) / W
+				local a = (0.18 + 0.4 * cloud(centers, u, v) + 0.8 * glow) * edge(u, v) * maxA
+				plot(buf, W, H, base, x, y, a)
+			end
+		end
+		images:UpdateRgba(s.id, buf, W, H)
+		return s.id
+	end
+
+	-- Orbits: nested hairline ellipses around a drifting centre, each with a dot riding it;
+	-- inner dots run faster, like a quiet orrery.
+	local function orbits(key: string, time: number, strength: number, r: number, g: number, b: number): any
+		local W, H = state.bgW, state.bgH
+		local s = surface("orbits:" .. key, W, H)
+		if not s then
+			return nil
+		end
+		local buf = s.buf
+		buffer.fill(buf, 0, 0)
+		local maxA = (if theme:IsDark() then 120 else 100) * strength
+		local base = r + g * 256 + b * 65536
+		local cx = W * (0.5 + 0.06 * math.sin(time * 0.13))
+		local cy = H * (0.5 + 0.08 * math.cos(time * 0.11))
+		local squash = math.min(0.42 * 560 / W * H / 180, 0.9)
+		for i = 1, 7 do
+			local rx = W * 0.07 * i
+			local ry = rx * squash
+			local tilt = 0.12 * math.sin(time * 0.05 + i)
+			local ct, st = math.cos(tilt), math.sin(tilt)
+			local steps = math.floor(2 * math.pi * rx)
+			for k = 0, steps do
+				local ang = k / steps * math.pi * 2
+				local ex, ey = math.cos(ang) * rx, math.sin(ang) * ry
+				local x, y = cx + ex * ct - ey * st, cy + ex * st + ey * ct
+				plot(buf, W, H, base, math.floor(x), math.floor(y), 0.32 * edge(x / W, y / H) * maxA)
+			end
+			local ang = time * 1.6 / i + i * 1.7
+			local ex, ey = math.cos(ang) * rx, math.sin(ang) * ry
+			local x, y = cx + ex * ct - ey * st, cy + ex * st + ey * ct
+			local a = 2.2 * edge(x / W, y / H) * maxA
+			for dy = -1, 1 do
+				for dx = -1, 1 do
+					plot(buf, W, H, base, math.floor(x) + dx, math.floor(y) + dy, a * (if dx == 0 and dy == 0 then 1 else 0.45))
+				end
+			end
+		end
+		images:UpdateRgba(s.id, buf, W, H)
+		return s.id
+	end
+
+	-- Trails: a few hundred dots on the swarm's curl flow that leave fading ink trails, like
+	-- long-exposure photos of fireflies.
+	local function trails(key: string, time: number, strength: number, r: number, g: number, b: number, still: boolean): any
+		local W, H = state.bgW, state.bgH
+		local s = surface("trails:" .. key, W, H)
+		if not s then
+			return nil
+		end
+		state.trails = state.trails or {}
+		local count = math.floor(420 * H / 180)
+		local tr = state.trails[key]
+		if not tr or #tr.x ~= count then
+			local rnd = seeded(31337)
+			tr = { x = {}, y = {}, last = os.clock(), rnd = rnd }
+			for i = 1, count do
+				tr.x[i], tr.y[i] = rnd() * W, rnd() * H
+			end
+			buffer.fill(s.buf, 0, 0)
+			state.trails[key] = tr
+		end
+		local clock = os.clock()
+		local dt = if still then 0 else math.clamp(clock - tr.last, 0, 0.1)
+		tr.last = clock
+		local buf = s.buf
+		local base = r + g * 256 + b * 65536
+		-- Fade what is there: alpha drops by about two thirds a second.
+		local keep = math.exp(-dt * 1.1)
+		if dt > 0 then
+			for at = 0, W * H * 4 - 4, 4 do
+				local px = buffer.readu32(buf, at)
+				if px ~= 0 then
+					local a = math.floor(bit32.rshift(px, 24) * keep)
+					buffer.writeu32(buf, at, if a > 0 then base + a * 16777216 else 0)
+				end
+			end
+		end
+		local centers = cloudCenters(time)
+		local maxA = (if theme:IsDark() then 200 else 170) * strength
+		local speed = 9 * (if state.busyNow then 2 else 1)
+		local t1, t2, t3 = time * 0.35, time * 0.27, time * 0.19
+		local rnd = tr.rnd
+		for i = 1, count do
+			local x, y = tr.x[i], tr.y[i]
+			local px, py = x / H, y / H
+			local a1, b1 = 3.1 * px + t1, 2.3 * py - t2
+			local a2 = 1.7 * (px + py) + t3
+			local a3 = 4.3 * py + 1.3 * px - t1
+			local dpx = 3.1 * math.cos(a1) * math.cos(b1) + 1.36 * math.cos(a2) - 0.65 * math.sin(a3)
+			local dpy = -2.3 * math.sin(a1) * math.sin(b1) + 1.36 * math.cos(a2) - 2.15 * math.sin(a3)
+			local nx, ny = x + dpy * speed * dt, y - dpx * speed * dt
+			if nx < 0 or nx >= W or ny < 0 or ny >= H or rnd() < dt / 10 then
+				nx, ny = rnd() * W, rnd() * H
+			end
+			tr.x[i], tr.y[i] = nx, ny
+			local u, v = nx / W, ny / H
+			plot(buf, W, H, base, math.floor(nx), math.floor(ny), (0.3 + 0.7 * cloud(centers, u, v)) * edge(u, v) * maxA)
+		end
+		images:UpdateRgba(s.id, buf, W, H)
+		return s.id
+	end
+
+	-- ── Constellation family ────────────────────────────────────────────────────────────────
+
+	local function line(buf: buffer, W: number, H: number, base: number, x0: number, y0: number, x1: number, y1: number, a: number)
+		local dx, dy = x1 - x0, y1 - y0
+		local steps = math.max(1, math.ceil(math.max(math.abs(dx), math.abs(dy))))
+		for k = 0, steps do
+			local f = k / steps
+			plot(buf, W, H, base, math.floor(x0 + dx * f), math.floor(y0 + dy * f), a)
+		end
+	end
+
+	local function dot(buf: buffer, W: number, H: number, base: number, x: number, y: number, a: number)
+		local ix, iy = math.floor(x), math.floor(y)
+		plot(buf, W, H, base, ix, iy, a)
+		plot(buf, W, H, base, ix + 1, iy, a)
+		plot(buf, W, H, base, ix, iy + 1, a)
+		plot(buf, W, H, base, ix + 1, iy + 1, a)
+	end
+
+	-- Synapses: the constellation, with sparks of light running along some of its links.
+	local function synapse(key: string, time: number, strength: number, r: number, g: number, b: number, still: boolean): any
+		local W, H = state.bgW, state.bgH
+		local s = surface("synapse:" .. key, W, H)
+		if not s then
+			return nil
+		end
+		state.synapse = state.synapse or {}
+		local n = math.floor(48 * H / 180)
+		local st = state.synapse[key]
+		if not st or #st.x ~= n then
+			local rnd = seeded(9001)
+			st = { x = {}, y = {}, vx = {}, vy = {}, last = os.clock() }
+			for i = 1, n do
+				st.x[i], st.y[i] = rnd() * W, rnd() * H
+				local ang = rnd() * math.pi * 2
+				st.vx[i], st.vy[i] = math.cos(ang) * 5, math.sin(ang) * 3
+			end
+			state.synapse[key] = st
+		end
+		local clock = os.clock()
+		local dt = if still then 0 else math.clamp(clock - st.last, 0, 0.1)
+		st.last = clock
+		local buf = s.buf
+		buffer.fill(buf, 0, 0)
+		local centers = cloudCenters(time)
+		local maxA = (if theme:IsDark() then 200 else 170) * strength
+		local base = r + g * 256 + b * 65536
+		local glow = {}
+		for i = 1, n do
+			st.x[i] = (st.x[i] + st.vx[i] * dt) % W
+			st.y[i] = (st.y[i] + st.vy[i] * dt) % H
+			local u, v = st.x[i] / W, st.y[i] / H
+			glow[i] = (0.3 + 0.7 * cloud(centers, u, v)) * edge(u, v)
+		end
+		local link = 92
+		local pulseSpeed = if state.busyNow then 0.9 else 0.35
+		for i = 1, n - 1 do
+			for j = i + 1, n do
+				local dx, dy = st.x[j] - st.x[i], st.y[j] - st.y[i]
+				local d = math.sqrt(dx * dx + dy * dy)
+				if d < link then
+					local near = 1 - d / link
+					local a = near * math.min(glow[i], glow[j]) * maxA
+					line(buf, W, H, base, st.x[i], st.y[i], st.x[j], st.y[j], a * 0.4)
+					-- About a third of the links carry a spark, each on its own clock.
+					local h = ((i * 928371 + j * 123457) % 997) / 997
+					if h < 0.34 then
+						local f = (time * pulseSpeed + h * 7) % 1
+						if (math.floor(time * pulseSpeed + h * 7)) % 2 == 1 then
+							f = 1 - f
+						end
+						dot(buf, W, H, base, st.x[i] + dx * f, st.y[i] + dy * f, near * maxA * 1.2)
+					end
+				end
+			end
+		end
+		for i = 1, n do
+			dot(buf, W, H, base, st.x[i], st.y[i], glow[i] * maxA)
+		end
+		images:UpdateRgba(s.id, buf, W, H)
+		return s.id
+	end
+
+	-- Plexus: a jittered grid of points joined into triangles that slowly breathe, a wireframe
+	-- sheet that brightens where the clouds pass.
+	local function plexus(key: string, time: number, strength: number, r: number, g: number, b: number): any
+		local W, H = state.bgW, state.bgH
+		local s = surface("plexus:" .. key, W, H)
+		if not s then
+			return nil
+		end
+		local buf = s.buf
+		buffer.fill(buf, 0, 0)
+		local centers = cloudCenters(time)
+		local maxA = (if theme:IsDark() then 150 else 125) * strength
+		local base = r + g * 256 + b * 65536
+		local cell = 46
+		local cols, rows = math.ceil(W / cell) + 1, math.ceil(H / cell) + 1
+		local rnd = seeded(2024)
+		local px, py, pw = {}, {}, {}
+		for row = 0, rows do
+			for col = 0, cols do
+				local ph1, ph2 = rnd() * 6.28, rnd() * 6.28
+				local jx, jy = (rnd() - 0.5) * cell * 0.7, (rnd() - 0.5) * cell * 0.7
+				local id = row * (cols + 1) + col
+				local x = col * cell + jx + math.sin(time * 0.5 + ph1) * cell * 0.22
+				local y = row * cell + jy + math.cos(time * 0.43 + ph2) * cell * 0.22
+				px[id], py[id] = x, y
+				local u, v = math.clamp(x / W, 0, 1), math.clamp(y / H, 0, 1)
+				pw[id] = (0.2 + 0.8 * cloud(centers, u, v)) * edge(u, v)
+			end
+		end
+		local function link(a: number, c: number)
+			local w = math.min(pw[a], pw[c])
+			if w > 0.02 then
+				line(buf, W, H, base, px[a], py[a], px[c], py[c], w * maxA * 0.5)
+			end
+		end
+		for row = 0, rows do
+			for col = 0, cols do
+				local id = row * (cols + 1) + col
+				if col < cols then
+					link(id, id + 1)
+				end
+				if row < rows then
+					link(id, id + cols + 1)
+					if col < cols then
+						link(id, id + cols + 2)
+					end
+				end
+				dot(buf, W, H, base, px[id], py[id], pw[id] * maxA)
+			end
+		end
+		images:UpdateRgba(s.id, buf, W, H)
+		return s.id
+	end
+
+	-- Wire globe: points spread evenly on a sphere, joined to their neighbours, turning slowly;
+	-- the far side fades so it reads as depth.
+	local function globe(key: string, time: number, strength: number, r: number, g: number, b: number): any
+		local W, H = state.bgW, state.bgH
+		local s = surface("globe:" .. key, W, H)
+		if not s then
+			return nil
+		end
+		if not state.globePts then
+			local n = 150
+			local pts = {}
+			local golden = math.pi * (3 - math.sqrt(5))
+			for i = 0, n - 1 do
+				local y = 1 - (i + 0.5) / n * 2
+				local rad = math.sqrt(1 - y * y)
+				local th = golden * i
+				pts[i + 1] = { math.cos(th) * rad, y, math.sin(th) * rad }
+			end
+			local links = {}
+			for i = 1, n - 1 do
+				for j = i + 1, n do
+					local a, c = pts[i], pts[j]
+					local dx, dy, dz = a[1] - c[1], a[2] - c[2], a[3] - c[3]
+					if dx * dx + dy * dy + dz * dz < 0.075 then
+						table.insert(links, { i, j })
+					end
+				end
+			end
+			state.globePts = { pts = pts, pairs = links }
+		end
+		local buf = s.buf
+		buffer.fill(buf, 0, 0)
+		local maxA = (if theme:IsDark() then 190 else 160) * strength
+		local base = r + g * 256 + b * 65536
+		local R = H * 0.4
+		local cx, cy = W * 0.5, H * 0.5
+		local spin = time * (if state.busyNow then 0.5 else 0.22)
+		local cs, sn = math.cos(spin), math.sin(spin)
+		local tilt = 0.38
+		local ct, stl = math.cos(tilt), math.sin(tilt)
+		local sx, sy, depth = {}, {}, {}
+		for i, p in state.globePts.pts do
+			local x = p[1] * cs + p[3] * sn
+			local z = -p[1] * sn + p[3] * cs
+			local y = p[2] * ct - z * stl
+			z = p[2] * stl + z * ct
+			sx[i], sy[i] = cx + x * R, cy + y * R
+			depth[i] = 0.18 + 0.82 * (z + 1) / 2
+		end
+		for _, pr in state.globePts.pairs do
+			local i, j = pr[1], pr[2]
+			line(buf, W, H, base, sx[i], sy[i], sx[j], sy[j], math.min(depth[i], depth[j]) * maxA * 0.42)
+		end
+		for i = 1, #sx do
+			dot(buf, W, H, base, sx[i], sy[i], depth[i] * maxA)
+		end
+		images:UpdateRgba(s.id, buf, W, H)
+		return s.id
+	end
+
+	local function background(key: string, kind: string, p: any, busy: boolean, still: boolean, tall: boolean): any
+		-- Canvas shaped like the block it fills, so dots stay round: wide beside the number, taller under it.
+		state.bgW, state.bgH = 560, if tall then 400 else 180
+		if kind == "none" then
+			return nil
+		end
+		local clock = os.clock()
+		local time = if still then 3 else clock * (if busy then 1.5 else 0.6)
+		local strength = (if busy and not still then 0.85 + 0.15 * math.sin(clock * 3) else 0.8) * p.motionIntensity / 100
+		local r, g, b = pickColor(p.motionColor, p.motionHex)
+		if kind == "swarm" then
+			return swarm(key, time, strength, r, g, b, still)
+		elseif kind == "contours" then
+			return contours(key, time, strength, r, g, b)
+		elseif kind == "halftone" then
+			return halftone(key, time, strength, r, g, b)
+		elseif kind == "dither" then
+			return dither(key, time, strength, r, g, b)
+		elseif kind == "ripple" then
+			return ripple(key, time, strength, r, g, b)
+		elseif kind == "constellation" then
+			return constellation(key, time, strength, r, g, b, still)
+		elseif kind == "rain" then
+			return rain(key, time, strength, r, g, b)
+		elseif kind == "lattice" then
+			return lattice(key, time, strength, r, g, b)
+		elseif kind == "scan" then
+			return scanlines(key, time, strength, r, g, b)
+		elseif kind == "orbits" then
+			return orbits(key, time, strength, r, g, b)
+		elseif kind == "trails" then
+			return trails(key, time, strength, r, g, b, still)
+		elseif kind == "synapse" then
+			return synapse(key, time, strength, r, g, b, still)
+		elseif kind == "plexus" then
+			return plexus(key, time, strength, r, g, b)
+		elseif kind == "globe" then
+			return globe(key, time, strength, r, g, b)
+		end
+		return aurora(key, time, strength, r, g, b)
+	end
+
+	-- ── Widgets ─────────────────────────────────────────────────────────────────────────────
+
+	local function caption(text: string): any
+		return ui.text(text, {
+			size = 11,
+			mono = true,
+			color = "text-weak",
+			noWrap = true,
+			truncate = true,
+			maxW = CELL_W,
+		})
+	end
+
+	local function renderWidgets(s: any, screen: string, p: any, nowMs: number, still: boolean): { any }
+		local hour, minute = localParts(nowMs, s.offset)
+		local kit: any = {
+			s = s,
+			N = N,
+			now = nowMs,
+			hour = hour,
+			minute = minute,
+			clock = os.clock(),
+			reduced = still,
+			ink = INK,
+			t = t,
+			i18n = i18n,
+			compact = compact,
+			money = money,
+			delta = delta,
+			label = label,
+			iconLabel = iconLabel,
+			caption = caption,
+			key = "",
+			cellW = CELL_W,
+			card = card,
+		}
+		kit.ago = function(at: number): string
+			return ago(nowMs, at)
+		end
+		kit.big = function(text: string, size: number?): any
+			return ui.text(text, {
+				size = size or 40,
+				weight = "regular",
+				mono = true,
+				tabular = true,
+				color = INK,
+				opacity = 0.7,
+				noWrap = true,
+				lineHeight = (size or 40) + 6,
+			})
+		end
+		kit.dial = function(spec: any, value: string, sub: string, icon: string, title: string, cap: string): any
+			return dialBlock(kit.key, spec, value, sub, icon, title, cap)
+		end
+		kit.statusDot = function(busy: boolean, size: number?): any
+			return statusDot(p, busy, size or 6, false, still)
+		end
+		local out = {}
+		for i = 1, Prefs.SLOTS[screen] do
+			local def = Widgets.byId[p[screen .. "W" .. i]]
+			if def then
+				kit.key = screen .. ":" .. i .. ":" .. def.id
+				local ok, node = pcall(def.render, kit)
+				if ok and node then
+					table.insert(out, node)
+				elseif not ok then
+					print("[signal] widget " .. def.id .. ": " .. tostring(node))
+					table.insert(out, label("! " .. def.id, { color = "text-weak" }))
+				end
+			end
+		end
+		return out
+	end
+
+	-- ── Hero ────────────────────────────────────────────────────────────────────────────────
+	-- A faded OpenMono number with facts, 14-day bars and the session square, over a living
+	-- background, with the screen's widgets beside it (flank) or under it (stack).
+
+	local function hero(s: any, screen: string, p: any, view: any, nowMs: number): any
+		local still = p.respectReducedMotion and view ~= nil and view.reducedMotion == true
+		local busy = s.busy > 0
+		-- The big number is a choice: tokens (falls back to sessions until the server answers),
+		-- sessions, spend, or nothing at all so the widgets carry the hero alone.
+		local mode = if screen == "home" then p.homeCenter else p.draftCenter
+		if mode == "tokens" and s.today.tokens <= 0 then
+			mode = "sessions"
+		end
+		local bigText, bigLabel
+		if mode == "tokens" then
+			bigText, bigLabel = compact(s.today.tokens), t("signal.tokensToday")
+		elseif mode == "cost" then
+			bigText, bigLabel = money(s.today.cost), t("signal.costToday")
+		else
+			bigText, bigLabel = tostring(s.today.count), t("signal.sessionsTodayLower")
+		end
+
+		local facts = {}
+		local function fact(value: string, name: string)
+			if #facts > 0 and p.separators then
+				table.insert(facts, ui.text("/", { size = 11, mono = true, color = "text-faint", noWrap = true }))
+			end
+			table.insert(facts, ui.row({ gap = 5, align = "center" }, {
+				ui.text(value, { size = 11, weight = "medium", mono = true, tabular = true, color = INK, opacity = 0.75, noWrap = true }),
+				ui.text(name, { size = 11, mono = true, color = "text-muted", noWrap = true }),
+			}))
+		end
+		if mode ~= "sessions" then
+			fact(tostring(s.today.count), t("signal.factSessions"))
+		end
+		if s.streak > 0 then
+			fact(tostring(s.streak) .. "d", t("signal.factStreak"))
+		end
+		if s.today.cost > 0 and mode ~= "cost" then
+			fact(money(s.today.cost), t("signal.factCost"))
+		end
+
+		local center = {
+			label(bigLabel, { tracking = 0.32 }),
+			ui.text(bigText, {
+				size = 56,
+				weight = "regular",
+				mono = true,
+				tabular = true,
+				color = INK,
+				opacity = 0.62,
+				noWrap = true,
+				lineHeight = 64,
+			}),
+		}
+		if #facts > 0 then
+			table.insert(center, ui.row({ gap = if p.separators then 8 else 16, align = "center", justify = "center" }, facts))
+		end
+		table.insert(center, ui.box({ h = 8 }))
+		table.insert(center, miniBars(s))
+		table.insert(center, ui.row({ gap = 7, align = "center", pt = 8 }, {
+			statusDot(p, busy, 7, true, still),
+			ui.text(if busy then t("signal.thinking", { count = s.busy }) else t("signal.quiet"), {
+				size = 11,
+				mono = true,
+				color = if busy then "text-base" else "text-muted",
+				noWrap = true,
+			}),
+		}))
+		local centerCol = if mode == "none" then nil else ui.col({ minW = 280, align = "center", justify = "center", gap = 4 }, center)
+
+		state.depth = p.depth == true
+		local ws = renderWidgets(s, screen, p, nowMs, still)
+		local layout = if screen == "home" then p.homeLayout else p.draftLayout
+		-- Balanced rows of equal cells: 4 -> 2+2, 5 -> 3+2, 6 -> 3+3, so columns line up.
+		local function grid(list: { any }): any
+			local n = #list
+			local cols = if screen == "home" then 3 else 4
+			local rowsN = math.ceil(n / cols)
+			local i = 1
+			local rows = {}
+			for r = 1, rowsN do
+				local take = math.ceil((n - i + 1) / (rowsN - r + 1))
+				local row = {}
+				for _ = 1, take do
+					table.insert(row, list[i])
+					i += 1
+				end
+				table.insert(rows, ui.row({ align = "start", justify = "center", gap = if state.depth then PLATE_GAP else CELL_GAP, wrap = true }, row))
+			end
+			return ui.col({ w = "full", align = "center", gap = if state.depth then PLATE_GAP else ROW_GAP }, rows)
+		end
+
+		local flank = layout == "flank" and #ws >= 2 and centerCol ~= nil
+		local stack = {}
+		if flank then
+			-- Mirrored: one card each side of the number; any others in a balanced row beneath.
+			table.insert(stack, ui.row({ w = "full", align = "center", justify = "center", gap = 48, wrap = true }, { ws[1], centerCol, ws[2] }))
+			local rest = {}
+			for i = 3, #ws do
+				table.insert(rest, ws[i])
+			end
+			if #rest > 0 then
+				table.insert(stack, grid(rest))
+			end
+		else
+			if centerCol then
+				table.insert(stack, centerCol)
+			end
+			if #ws > 0 then
+				table.insert(stack, grid(ws))
+			end
+		end
+		local inner = ui.col({ w = "full", align = "center", gap = 34, py = 26 }, stack)
+
+		local body = {}
+		local kind = if screen == "home" then p.homeMotion else p.draftMotion
+		local tall = not (flank and #ws == 2)
+		local bg = background(screen, kind, p, busy, still, tall)
+		if bg then
+			table.insert(body, ui.image({
+				image = bg,
+				w = "full",
+				h = "full",
+				fit = "fill",
+				pin = { left = 0, top = 0, right = 0, bottom = 0 },
+			}))
+		end
+		table.insert(body, inner)
+		local parts = {}
+		if p.separators then
+			table.insert(parts, rule())
+		end
+		table.insert(parts, ui.box({ w = "full" }, body))
+		if p.separators then
+			table.insert(parts, rule())
+		end
+		return ui.col({ key = "sg-hero-" .. screen, w = "full", gap = 0 }, parts)
+	end
+
+	local function scanNow(): (any, number)
+		local nowMs = now()
+		local offset = tonumber(system:UtcOffset(nowMs)) or 0
+		local s = scan(nowMs, offset)
+		state.busyNow = s.busy > 0
+		state.busyCount = s.busy
+		if s.busy > 0 then
+			state.lastBusyAt = nowMs
+		end
+		return s, nowMs
+	end
+
+	-- ── Home ────────────────────────────────────────────────────────────────────────────────
+
+	local function homeBody(p: any, view: any, s: any, nowMs: number): any
+		local hour, minute = localParts(nowMs, s.offset)
+		local still = p.respectReducedMotion and view ~= nil and view.reducedMotion == true
+
+		local status = ui.row({ gap = 6, align = "center" }, {
+			statusDot(p, s.busy > 0, 6, true, still),
+			if s.busy > 0
+				then label(t("signal.running", { count = s.busy }), { color = "text-base" })
+				else label(t("signal.idle")),
+		})
+
+		local title = if p.titleText ~= "" or p.userName ~= "" then greeting(p, hour) else "SIGNAL"
+		local children: { any } = {
+			ui.row({ w = "full", gap = 10, align = "center" }, {
+				ui.box({ w = 8, h = 8, fill = INK }),
+				label(title, { color = INK, size = 11, weight = "bold" }),
+				ui.spacer({ grow = 1 }),
+				status,
+				label(i18n:Date(nowMs, "monthDay") .. "  " .. string.format("%02d:%02d", hour, minute)),
+			}),
+			hero(s, "home", p, view, nowMs),
+		}
+		if s.latest and s.latest.title ~= "" then
+			if p.separators then
+				table.insert(children, rule())
+			end
+			table.insert(children, ui.row({ w = "full", align = "center", gap = 10 }, {
+				ui.icon("speech-bubble", { size = 12, color = "text-muted" }),
+				label(t("signal.last")),
+				ui.text(s.latest.title, {
+					size = 11,
+					mono = true,
+					color = "text-weak",
+					noWrap = true,
+					truncate = true,
+					shrink = true,
+					minW = 0,
+				}),
+				ui.spacer({ grow = 1 }),
+				label(ago(nowMs, s.latest.updated), { weight = "regular" }),
+			}))
+		end
+		return ui.col({ w = "full", gap = 20, px = 18, py = 10 }, children)
+	end
+
+	local function homeSignal(p: any, _opts: any, view: any): any
+		tick:Version()
+		changed:Version()
+		local s, nowMs = scanNow()
+		state.lastHome = nowMs
+		return homeBody(p, view, s, nowMs)
+	end
+
+	-- ── New session ─────────────────────────────────────────────────────────────────────────
+
+	local function newSession(p: any, view: any): any
+		changed:Version()
+		tick:Version()
+		local s, nowMs = scanNow()
+		state.lastDraft = nowMs
+		return ui.box({ w = "full", mt = 18, px = 6 }, {
+			hero(s, "draft", p, view, nowMs),
+		})
+	end
+
+	-- ── Settings preview ────────────────────────────────────────────────────────────────────
+	-- The same Home block or New session hero, live, inside a framed card at the top of the
+	-- settings page, so every change shows up without leaving settings.
+
+	local function preview(p: any, view: any, screen: string): any
+		tick:Version()
+		changed:Version()
+		local s, nowMs = scanNow()
+		state.lastPreview = nowMs
+		local content
+		if screen == "home" then
+			content = if p.home then homeBody(p, view, s, nowMs) else nil
+		else
+			content = if p.newSession then hero(s, "draft", p, view, nowMs) else nil
+		end
+		if not content then
+			content = ui.box({ w = "full", py = 40, align = "center", justify = "center" }, {
+				label(t("preview.off")),
+			})
+		end
+		return ui.box({ w = "full", radius = 12, border = "border-weak", fill = "bg-base", clip = true, py = 8, px = 8 }, { content })
+	end
+
+	local function reset()
+		if state.surf then
+			for _, s in state.surf do
+				images:Release(s.id)
+			end
+		end
+		state.surf = nil
+		state.swarm = nil
+		state.stars = nil
+		state.rain = nil
+		state.trails = nil
+		state.synapse = nil
+		state.cache = nil
+		state.disposed = true
+	end
+
+	return {
+		home = homeSignal,
+		newSession = newSession,
+		reset = reset,
+		preview = preview,
+		previewVisible = function(): boolean
+			return now() - (state.lastPreview or 0) < 1500
+		end,
+		homeVisible = function(): boolean
+			return now() - state.lastHome < 1500
+		end,
+		draftVisible = function(): boolean
+			return now() - state.lastDraft < 1500
+		end,
+	}
+end
+
+return M
