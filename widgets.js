@@ -49,6 +49,8 @@ function fmod(a, b) {
 
 define({
 	id: "models",
+	icon: "brain",
+	title: "signal.models",
 	render: (k) => {
 		const list = k.s.models;
 		let total = 0;
@@ -71,8 +73,8 @@ define({
 			{ kind: "arcs", values: values },
 			total > 0 ? String(lead) + "%" : "–",
 			k.t("signal.ringTop"),
-			"brain",
-			k.t("signal.models"),
+			k.widget.icon,
+			k.t(k.widget.title),
 			total > 0 ? list[0].name : k.t("signal.noModels"),
 		);
 	},
@@ -80,6 +82,8 @@ define({
 
 define({
 	id: "week",
+	icon: "terminal",
+	title: "signal.weekTitle",
 	render: (k) => {
 		const s = k.s;
 		const total = s.cur.tokens + s.prev.tokens;
@@ -87,8 +91,8 @@ define({
 			{ kind: "arcs", values: [total > 0 ? s.cur.tokens / total : 0] },
 			k.delta(s.cur.tokens, s.prev.tokens),
 			k.t("signal.ringVs"),
-			"terminal",
-			k.t("signal.weekTitle"),
+			k.widget.icon,
+			k.t(k.widget.title),
 			k.compact(s.cur.tokens) + " " + k.t("signal.ringTokens"),
 		);
 	},
@@ -96,14 +100,16 @@ define({
 
 define({
 	id: "active",
+	icon: "status",
+	title: "signal.activeTitle",
 	render: (k) => {
 		const s = k.s;
 		return k.dial(
 			{ kind: "ticks", values: [s.activeDays], ticks: 30, filled: s.activeDays },
 			String(s.activeDays) + "/30",
 			k.t("signal.ringDays"),
-			"status",
-			k.t("signal.activeTitle"),
+			k.widget.icon,
+			k.t(k.widget.title),
 			k.t("signal.streakCaption", { count: s.streak, best: s.best }),
 		);
 	},
@@ -111,6 +117,8 @@ define({
 
 define({
 	id: "spend",
+	icon: "window-analytics",
+	title: "signal.cost",
 	render: (k) => {
 		const s = k.s;
 		const total = s.cur.cost + s.prev.cost;
@@ -118,8 +126,8 @@ define({
 			{ kind: "arcs", values: [total > 0 ? s.cur.cost / total : 0] },
 			k.delta(s.cur.cost, s.prev.cost),
 			k.t("signal.ringVs"),
-			"window-analytics",
-			k.t("signal.cost"),
+			k.widget.icon,
+			k.t(k.widget.title),
 			k.money(s.cur.cost) + " " + k.t("signal.ringTokens"),
 		);
 	},
@@ -131,6 +139,8 @@ const LEVEL = [0.08, 0.28, 0.5, 0.72, 0.92];
 
 define({
 	id: "heatmap",
+	icon: "task",
+	title: "signal.activity",
 	render: (k) => {
 		const s = k.s;
 		const N = k.N;
@@ -169,8 +179,8 @@ define({
 			}
 		}
 		return k.card({
-			icon: "task",
-			title: k.t("signal.activity"),
+			icon: k.widget.icon,
+			title: k.t(k.widget.title),
 			body: ui.row({ w: k.cellW, justify: "between", align: "start" }, columns),
 			caption: k.t("widget.month.caption", { count: active }),
 		});
@@ -179,6 +189,8 @@ define({
 
 define({
 	id: "rhythm",
+	icon: "window-analytics",
+	title: "signal.rhythm",
 	render: (k) => {
 		const s = k.s;
 		const height = 78;
@@ -204,8 +216,8 @@ define({
 			}
 		}
 		return k.card({
-			icon: "window-analytics",
-			title: k.t("signal.rhythm"),
+			icon: k.widget.icon,
+			title: k.t(k.widget.title),
 			valign: "bottom",
 			body: ui.col({ gap: 6 }, [
 				ui.row({ w: k.cellW, justify: "between", h: height, align: "end" }, bars),
@@ -218,6 +230,8 @@ define({
 
 define({
 	id: "tokens",
+	icon: "terminal",
+	title: "widget.tokens.title",
 	render: (k) => {
 		const s = k.s;
 		const N = k.N;
@@ -241,8 +255,8 @@ define({
 			);
 		}
 		return k.card({
-			icon: "terminal",
-			title: k.t("widget.tokens.title"),
+			icon: k.widget.icon,
+			title: k.t(k.widget.title),
 			valign: "bottom",
 			body: ui.row({ w: k.cellW, justify: "between", h: 78, align: "end" }, bars),
 			caption: k.compact(sum) + " " + k.t("widget.tokens.caption"),
@@ -254,6 +268,8 @@ define({
 
 define({
 	id: "streak",
+	icon: "outline-arrow-up-right",
+	title: "signal.streak",
 	render: (k) => {
 		const s = k.s;
 		const N = k.N;
@@ -271,8 +287,8 @@ define({
 			);
 		}
 		return k.card({
-			icon: "outline-arrow-up-right",
-			title: k.t("signal.streak"),
+			icon: k.widget.icon,
+			title: k.t(k.widget.title),
 			body: ui.col({ gap: 10, align: "center" }, [k.big(String(s.streak) + "d"), ui.row({ gap: 3 }, cells)]),
 			caption: k.t("signal.best", { count: s.best }),
 		});
@@ -281,10 +297,12 @@ define({
 
 define({
 	id: "clock",
+	icon: "outline-rotate-clockwise",
+	title: "widget.clock.title",
 	render: (k) => {
 		return k.card({
-			icon: "outline-rotate-clockwise",
-			title: k.t("widget.clock.title"),
+			icon: k.widget.icon,
+			title: k.t(k.widget.title),
 			body: k.big(`${pad2(k.hour)}:${pad2(k.minute)}`),
 			caption: k.i18n.Date(k.now, "monthDay"),
 		});
@@ -293,6 +311,8 @@ define({
 
 define({
 	id: "recent",
+	icon: "speech-bubble",
+	title: "widget.recent.title",
 	render: (k) => {
 		const rows = [];
 		for (let i = 0; i < Math.min(k.s.recent.length, 4); i++) {
@@ -318,8 +338,8 @@ define({
 			rows.push(k.caption(k.t("signal.noModels")));
 		}
 		return k.card({
-			icon: "speech-bubble",
-			title: k.t("widget.recent.title"),
+			icon: k.widget.icon,
+			title: k.t(k.widget.title),
 			valign: "top",
 			body: ui.col({ gap: 8 }, rows),
 			caption: k.t("content.sessions", { count: k.s.today.count }),
@@ -332,6 +352,8 @@ define({
 // How full the newest session's context window is: 24 segments, like a battery.
 define({
 	id: "context",
+	icon: "console",
+	title: "widget.context.title",
 	render: (k) => {
 		const c = k.s.context;
 		const frac = c && c.limit > 0 ? clamp(c.used / c.limit, 0, 1) : 0;
@@ -351,8 +373,8 @@ define({
 		const value = !c ? "–" : c.limit > 0 ? String(Math.floor(frac * 100 + 0.5)) + "%" : k.compact(c.used);
 		const cap = !c ? k.t("signal.noModels") : k.compact(c.used) + " / " + (c.limit > 0 ? k.compact(c.limit) : "?");
 		return k.card({
-			icon: "console",
-			title: k.t("widget.context.title"),
+			icon: k.widget.icon,
+			title: k.t(k.widget.title),
 			body: ui.col({ gap: 10, align: "center" }, [k.big(value, 32), ui.row({ gap: 2 }, segs)]),
 			caption: cap,
 		});
@@ -362,6 +384,8 @@ define({
 // An oscilloscope line: it swings while sessions think and lies flat when they rest.
 define({
 	id: "pulse",
+	icon: "refresh",
+	title: "widget.pulse.title",
 	render: (k) => {
 		const busy = k.s.busy > 0;
 		const bars = [];
@@ -375,8 +399,8 @@ define({
 			bars.push(ui.box({ w: 2, h: h, fill: k.ink, opacity: busy ? 0.75 : 0.2 }));
 		}
 		return k.card({
-			icon: "refresh",
-			title: k.t("widget.pulse.title"),
+			icon: k.widget.icon,
+			title: k.t(k.widget.title),
 			body: ui.row({ w: k.cellW, justify: "between", h: 36, align: "center" }, bars),
 			caption: busy ? k.t("signal.thinking", { count: k.s.busy }) : k.t("signal.quiet"),
 		});
@@ -387,6 +411,8 @@ define({
 const STATES = ["busy", "waiting-permission", "waiting-question", "error", "idle"];
 define({
 	id: "status",
+	icon: "checklist",
+	title: "widget.status.title",
 	render: (k) => {
 		const rows = [];
 		for (const key of STATES) {
@@ -414,8 +440,8 @@ define({
 			total += k.s.statuses[key] ?? 0;
 		}
 		return k.card({
-			icon: "checklist",
-			title: k.t("widget.status.title"),
+			icon: k.widget.icon,
+			title: k.t(k.widget.title),
 			valign: "top",
 			body: ui.col({ gap: 8 }, rows),
 			caption: k.t("widget.status.caption", { count: total }),
@@ -428,6 +454,8 @@ define({
 // Sessions by weekday over 12 weeks, Monday first.
 define({
 	id: "weekday",
+	icon: "task",
+	title: "widget.weekday.title",
 	render: (k) => {
 		// names[d] is weekday d (0 = Sunday), as names[d + 1] was in Luau.
 		const names = String(k.t("widget.weekday.labels"))
@@ -465,8 +493,8 @@ define({
 			}
 		}
 		return k.card({
-			icon: "task",
-			title: k.t("widget.weekday.title"),
+			icon: k.widget.icon,
+			title: k.t(k.widget.title),
 			valign: "bottom",
 			body: ui.row({ w: k.cellW, justify: "between", align: "end" }, cols),
 			caption: topV > 0 ? k.t("widget.weekday.caption", { day: names[top] ?? "?" }) : undefined,
@@ -477,6 +505,8 @@ define({
 // Where you worked this week: the top four project folders as hairline bars.
 define({
 	id: "projects",
+	icon: "folder",
+	title: "widget.projects.title",
 	render: (k) => {
 		const list = k.s.projects;
 		const maxV = list[0] ? list[0].count : 0;
@@ -498,8 +528,8 @@ define({
 			rows.push(k.caption(k.t("signal.noModels")));
 		}
 		return k.card({
-			icon: "folder",
-			title: k.t("widget.projects.title"),
+			icon: k.widget.icon,
+			title: k.t(k.widget.title),
 			valign: "top",
 			body: ui.col({ gap: 8 }, rows),
 			caption: k.t("widget.projects.caption", { count: list.length }),
@@ -512,6 +542,8 @@ define({
 // Today on a 24-hour rail: a tick for every session, a tall hairline for now.
 define({
 	id: "timeline",
+	icon: "outline-rotate-clockwise",
+	title: "widget.timeline.title",
 	render: (k) => {
 		const width = k.cellW;
 		const marks = [ui.box({ w: width, h: 1, fill: k.ink, opacity: 0.25, pin: { left: 0, top: 16 } })];
@@ -530,8 +562,8 @@ define({
 		marks.push(ui.box({ w: 1, h: 26, fill: k.ink, opacity: 0.9, pin: { left: Math.floor(nowAt * (width - 1)), top: 3 } }));
 		marks.push(ui.box({ pin: { left: Math.floor(nowAt * (width - 1)) - 2, top: 0 } }, [k.statusDot(k.s.busy > 0, 5)]));
 		return k.card({
-			icon: "outline-rotate-clockwise",
-			title: k.t("widget.timeline.title"),
+			icon: k.widget.icon,
+			title: k.t(k.widget.title),
 			body: ui.col({ gap: 8 }, [
 				ui.box({ w: width, h: 30 }, marks),
 				ui.row({ w: width, justify: "between" }, [k.label("00"), k.label("06"), k.label("12"), k.label("18"), k.label("24")]),
@@ -546,6 +578,8 @@ const MONTH_LEVEL = [0.08, 0.3, 0.52, 0.74, 0.94];
 // The month as an e-ink calendar: a square per day, darker when you worked, today outlined.
 define({
 	id: "month",
+	icon: "task",
+	title: "widget.month.title",
 	render: (k) => {
 		const s = k.s;
 		const N = k.N;
@@ -592,8 +626,8 @@ define({
 			weeks.push(ui.row({ gap: 3 }, row));
 		}
 		return k.card({
-			icon: "task",
-			title: k.t("widget.month.title"),
+			icon: k.widget.icon,
+			title: k.t(k.widget.title),
 			valign: "top",
 			body: ui.col({ gap: 3 }, weeks),
 			caption: k.t("widget.month.caption", { count: active }),
@@ -604,6 +638,8 @@ define({
 // Today against your 30-day average: a multiplier and two hairlines to compare.
 define({
 	id: "pace",
+	icon: "window-analytics",
+	title: "widget.pace.title",
 	render: (k) => {
 		const s = k.s;
 		const today = s.today.count;
@@ -615,8 +651,8 @@ define({
 			return ui.box({ w: Math.max(2, Math.floor((v / scale) * 120 + 0.5)), h: 3, fill: k.ink, opacity: strong ? 0.9 : 0.35 });
 		}
 		return k.card({
-			icon: "window-analytics",
-			title: k.t("widget.pace.title"),
+			icon: k.widget.icon,
+			title: k.t(k.widget.title),
 			body: ui.col({ gap: 10, align: "center" }, [k.big(value, 32), ui.col({ w: 120, gap: 4 }, [bar(today, true), bar(avg, false)])]),
 			caption: k.t("widget.pace.caption", { avg: avg.toFixed(1) }),
 		});
@@ -626,6 +662,8 @@ define({
 // Top models this week as hairline bars.
 define({
 	id: "modelbars",
+	icon: "brain",
+	title: "signal.models",
 	render: (k) => {
 		const list = k.s.models;
 		let total = 0;
@@ -650,8 +688,8 @@ define({
 			rows.push(k.caption(k.t("signal.noModels")));
 		}
 		return k.card({
-			icon: "brain",
-			title: k.t("signal.models"),
+			icon: k.widget.icon,
+			title: k.t(k.widget.title),
 			valign: "top",
 			body: ui.col({ gap: 8 }, rows),
 			caption: k.t("widget.modelbars.caption", { count: total }),
@@ -662,6 +700,8 @@ define({
 // Spend per day for 14 days, today solid.
 define({
 	id: "spendbars",
+	icon: "window-analytics",
+	title: "widget.spendbars.title",
 	render: (k) => {
 		const s = k.s;
 		const N = k.N;
@@ -685,8 +725,8 @@ define({
 			);
 		}
 		return k.card({
-			icon: "window-analytics",
-			title: k.t("widget.spendbars.title"),
+			icon: k.widget.icon,
+			title: k.t(k.widget.title),
 			valign: "bottom",
 			body: ui.row({ w: k.cellW, justify: "between", h: 78, align: "end" }, bars),
 			caption: k.money(sum) + " " + k.t("widget.tokens.caption"),

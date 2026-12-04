@@ -19,6 +19,9 @@ M.MOTIONS = { "aurora", "swarm", "contours", "halftone", "dither", "ripple", "co
 -- Widget slots per screen: Home has room for six, New session sits under the composer.
 M.SLOTS = { home = 6, draft = 4 }
 M.LAYOUTS = { "flank", "stack" }
+-- Surfaces, not layouts: `ink` is the e-ink look, `aurora` sets the field in colour and the
+-- cards in glass. Add an id here and its name in both locales to offer another one.
+M.THEMES = { "ink", "aurora" }
 M.CENTERS = { "tokens", "sessions", "cost", "none" }
 
 M.DEFAULTS = {
@@ -27,7 +30,6 @@ M.DEFAULTS = {
 	userName = "",
 	titleText = "",
 	homeMotion = "aurora",
-	homeLayout = "stack",
 	homeCenter = "tokens",
 	homeW1 = "models",
 	homeW2 = "heatmap",
@@ -43,6 +45,7 @@ M.DEFAULTS = {
 	draftW3 = "none",
 	draftW4 = "none",
 	separators = false,
+	theme = "ink",
 	depth = true,
 	motionIntensity = 100,
 	motionColor = "ink",
@@ -84,8 +87,8 @@ function M.resolve(value: any?): any
 	out.draftMotion = oneOf(out.draftMotion, M.MOTIONS, M.DEFAULTS.draftMotion)
 	out.homeCenter = oneOf(out.homeCenter, M.CENTERS, "tokens")
 	out.draftCenter = oneOf(out.draftCenter, M.CENTERS, "tokens")
-	out.homeLayout = oneOf(out.homeLayout, M.LAYOUTS, M.DEFAULTS.homeLayout)
 	out.draftLayout = oneOf(out.draftLayout, M.LAYOUTS, M.DEFAULTS.draftLayout)
+	out.theme = oneOf(out.theme, M.THEMES, "ink")
 	out.motionColor = oneOf(out.motionColor, M.COLOR_NAMES, "ink")
 	out.statusColor = oneOf(out.statusColor, M.COLOR_NAMES, "green")
 	out.motionHex = hex(out.motionHex, M.DEFAULTS.motionHex)

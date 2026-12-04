@@ -19,18 +19,32 @@ local function switchRow(view: any, env: any, key: string): any
 	}))
 end
 
+-- A slot row keeps the host's shortest height; the wider select leaves room for the longest
+-- widget name in either language ("Cuadrícula de actividad").
+local COMPACT_ROW_H = 44
+local COMPACT_SELECT_W = 240
+
 local function selectRow(view: any, env: any, key: string, values: { string }, prefix: string?, title: string?, description: string?): any
 	local opts = {}
 	for _, value in values do
 		table.insert(opts, { value = value, label = env.t((prefix or key) .. "." .. value) })
 	end
-	return ui.settingsRow({
+	local rowTitle = title or env.t("row." .. key)
+	local props: any = {
 		id = "signal." .. key,
-		title = title or env.t("row." .. key),
-		description = description or env.t("row." .. key .. ".description"),
-	}, ui.select({
+		title = rowTitle,
+	}
+	-- An empty string asks for the compact row: no description line, and the shortest height the
+	-- host gives a row, so six widget slots take 270 px instead of 585.
+	if description == "" then
+		props.h = COMPACT_ROW_H
+	else
+		props.description = description or env.t("row." .. key .. ".description")
+	end
+	return ui.settingsRow(props, ui.select({
 		key = "sg-select-" .. key,
-		w = 170,
+		label = rowTitle,
+		w = if description == "" then COMPACT_SELECT_W else 170,
 		options = opts,
 		value = tostring(env.prefs:Get()[key]),
 		onChange = view:Handler(function(event: any)
@@ -129,8 +143,9 @@ local function widgetRows(view: any, env: any, rows: { any }, screen: string)
 	for _, id in Widgets.ids do
 		table.insert(values, id)
 	end
+	-- One line per slot: repeating the hint under all six rows doubled the section's height.
 	for i = 1, Prefs.SLOTS[screen] do
-		table.insert(rows, selectRow(view, env, screen .. "W" .. i, values, "widget", env.t("row.widget", { n = i }), env.t("row.widget.description")))
+		table.insert(rows, selectRow(view, env, screen .. "W" .. i, values, "widget", env.t("row.widget", { n = i }), ""))
 	end
 end
 
@@ -177,7 +192,6 @@ function M.render(view: any, env: any): any
 		table.insert(homeRows, textRow(view, env, "titleText", env.t("row.titleText.placeholder")))
 		table.insert(homeRows, selectRow(view, env, "homeCenter", Prefs.CENTERS, "center", env.t("row.center"), env.t("row.center.description")))
 		table.insert(homeRows, selectRow(view, env, "homeMotion", Prefs.MOTIONS, "motion", env.t("row.motion"), env.t("row.motion.description")))
-		table.insert(homeRows, selectRow(view, env, "homeLayout", Prefs.LAYOUTS, "layout", env.t("row.layout"), env.t("row.layout.description")))
 		widgetRows(view, env, homeRows, "home")
 	end
 	local draftRows = { switchRow(view, env, "newSession") }
@@ -188,6 +202,7 @@ function M.render(view: any, env: any): any
 		widgetRows(view, env, draftRows, "draft")
 	end
 	local styleRows = {
+		selectRow(view, env, "theme", Prefs.THEMES, "theme"),
 		switchRow(view, env, "depth"),
 		switchRow(view, env, "separators"),
 		numberRow(view, env, "motionIntensity", 0, 200, 10, "%"),
@@ -198,9 +213,9 @@ function M.render(view: any, env: any): any
 	table.insert(styleRows, switchRow(view, env, "respectReducedMotion"))
 	return ui.col({ w = "full", gap = 16 }, {
 		previewBlock(view, env),
+		ui.settingsList({ title = env.t("section.style") }, styleRows),
 		ui.settingsList({ title = env.t("section.home") }, homeRows),
 		ui.settingsList({ title = env.t("section.newSession") }, draftRows),
-		ui.settingsList({ title = env.t("section.style") }, styleRows),
 		ui.row({ w = "full" }, {
 			ui.button({
 				text = env.t("action.reset"),
@@ -216,7 +231,7 @@ end
 
 function M.entries(env: any): any
 	local entries = {}
-	for _, key in { "home", "userName", "titleText", "newSession", "depth", "separators", "motionIntensity", "motionColor", "statusColor", "fadeSeconds", "respectReducedMotion" } do
+	for _, key in { "home", "userName", "titleText", "newSession", "theme", "depth", "separators", "motionIntensity", "motionColor", "statusColor", "fadeSeconds", "respectReducedMotion" } do
 		table.insert(entries, { id = "signal." .. key, title = env.t("row." .. key), keywords = "signal " .. key })
 	end
 	return entries

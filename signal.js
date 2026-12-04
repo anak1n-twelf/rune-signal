@@ -1,10 +1,12 @@
 // "Signal": the Home block and the New session screen in the OpenCode voice. Official 1.15
 // only (home.main and new-session.composer.after, ui.* nodes and Images.CreateSurface).
 //
-// Monochrome, e-ink style: one ink, OpenMono and the app's icons. Both screens share a hero:
-// a faded number over a living background (ink aurora, a swarm of fine dots or contour lines)
-// with up to six widgets on Home and four on New session from widgets.js. The session square is the only colour: it glows
-// while sessions think and fades to grey when they stop.
+// One ink, OpenMono and the app's icons, with two themes over it: `ink` is the e-ink look the
+// plugin shipped with, `aurora` puts colour under the field and glass in the cards. Both
+// screens share a hero: a faded number over a living background (ink aurora, a swarm of fine
+// dots or contour lines) with up to six widgets on Home and four on New session from
+// widgets.js. In ink the session square is the only colour: it glows while sessions think
+// and fades to grey when they stop.
 //
 // Port notes: Luau `buffer` pixels are a Uint8Array here (RGBA bytes, the little-endian layout
 // buffer.writeu32 produced). Lua's `%` is floored, so `fmod` stands in wherever an operand can be
@@ -62,6 +64,20 @@ function pad2(n) {
 	return String(n).padStart(2, "0");
 }
 
+// Balanced rows of at most `cols`: 4 -> 2+2, 5 -> 3+2, 6 -> 3+3, so columns line up.
+function balancedChunks(list, cols) {
+	const total = list.length;
+	const rowsN = Math.ceil(total / cols);
+	let i = 0;
+	const rows = [];
+	for (let r = 1; r <= rowsN; r++) {
+		const take = Math.ceil((total - i) / (rowsN - r + 1));
+		rows.push(list.slice(i, i + take));
+		i += take;
+	}
+	return rows;
+}
+
 function hex2(n) {
 	return n.toString(16).toUpperCase().padStart(2, "0");
 }
@@ -72,6 +88,23 @@ function writeu32(buf, at, v) {
 	buf[at + 1] = (v >>> 8) & 255;
 	buf[at + 2] = (v >>> 16) & 255;
 	buf[at + 3] = (v >>> 24) & 255;
+}
+
+// exp(-x) for x in [0, 32) in 1/32 steps. The living field evaluates thousands of gaussians per
+// tick, and Math.exp in that inner loop is most of a 20 ms rebuild; a table lookup is exact to
+// within a third of a percent on a soft, low-alpha field.
+const EXP_N = 1024;
+const EXP = (() => {
+	const table = new Array(EXP_N);
+	for (let i = 0; i < EXP_N; i++) {
+		table[i] = Math.exp(-i / 32);
+	}
+	return table;
+})();
+
+function expNeg(x) {
+	const i = (x * 32) | 0;
+	return i < EXP_N ? EXP[i] : 0;
 }
 
 function parseByte(h, i, fallback) {
@@ -495,6 +528,25 @@ function newSignal(env) {
 		return "evening";
 	}
 
+	// What the big number says: tokens (falls back to sessions until the server answers),
+	// sessions, spend, or nothing at all so the widgets carry the hero alone.
+	function centerValue(p, s, screen) {
+		let mode = screen === "home" ? p.homeCenter : p.draftCenter;
+		if (mode === "tokens" && s.today.tokens <= 0) {
+			mode = "sessions";
+		}
+		if (mode === "tokens") {
+			return { mode: mode, text: compact(s.today.tokens), label: t("signal.tokensToday") };
+		}
+		if (mode === "cost") {
+			return { mode: mode, text: money(s.today.cost), label: t("signal.costToday") };
+		}
+		if (mode === "sessions") {
+			return { mode: mode, text: String(s.today.count), label: t("signal.sessionsTodayLower") };
+		}
+		return { mode: mode, text: "", label: "" };
+	}
+
 	function greeting(p, hour) {
 		if (p.titleText !== "") {
 			return p.titleText;
@@ -706,18 +758,24 @@ function newSignal(env) {
 		if (!state.depth) {
 			return content;
 		}
+		const glassed = state.glass;
 		const lift = { pin: { left: 0, top: 0, right: 0, bottom: 0 }, radius: PLATE_RADIUS };
 		// Dark themes lift the plate a step above the page; light ones stay paper white.
-		if (theme.IsDark()) {
+		// Aurora takes the same step as a faint sheen on the glass.
+		if (glassed) {
+			if (glassed.sheen) {
+				lift.fill = glassed.sheen;
+			}
+		} else if (theme.IsDark()) {
 			lift.fill = "surface-hover";
 		}
 		return ui.box({ w: CELL_W + PLATE_PX * 2 }, [
 			ui.box({
 				pin: { left: 0, top: 0, right: 0, bottom: 0 },
 				radius: PLATE_RADIUS,
-				fill: "bg-base",
-				opacity: 0.86,
-				border: "border-weak",
+				fill: glassed ? glassed.fill : "bg-base",
+				opacity: glassed ? 1 : 0.86,
+				border: glassed ? glassed.edge : "border-weak",
 				shadow: "floating",
 			}),
 			ui.box(lift),
@@ -782,6 +840,29 @@ function newSignal(env) {
 		return parseHex(Prefs.COLORS[name] || "#3FB950");
 	}
 
+	// ── Themes ──────────────────────────────────────────────────────────────────────────────
+	// `ink` is the e-ink look the plugin shipped with, unchanged. `aurora` changes surfaces
+	// only: a colour wash under the living field and glass cards the page shows through. Type,
+	// sizes and placement are identical in both, so switching never moves a widget. To add a
+	// theme, add its id to Prefs.THEMES and its name to both locales, then branch here and in
+	// `wash`.
+
+	const AURORA = [parseHex("#A78BFA"), parseHex("#22D3EE"), parseHex("#2DD4BF")];
+
+	function isAurora(p) {
+		return p.theme === "aurora";
+	}
+
+	// The glass a card sits on: the theme's surface, mostly opaque, with a hairline edge.
+	function glass() {
+		const base = parseHex(str(theme.Resolve("surface-1") || "#262626"));
+		return {
+			fill: hexA(base[0], base[1], base[2], theme.IsDark() ? 160 : 200),
+			edge: theme.IsDark() ? hexA(255, 255, 255, 40) : hexA(0, 0, 0, 26),
+			sheen: theme.IsDark() ? hexA(255, 255, 255, 12) : null,
+		};
+	}
+
 	// The session square: the status colour while busy (breathing), fading to grey once
 	// the last session stops; plain grey when idle.
 	function statusDot(p, busy, size, fade, still) {
@@ -836,13 +917,14 @@ function newSignal(env) {
 
 	function cloud(centers, u, v) {
 		let w = 0;
-		const aspect = ((state.bgW || 560) / (state.bgH || 180)) * 0.77;
-		for (const c of centers) {
+		const aspect = state.bgAspect;
+		for (let i = 0; i < centers.length; i++) {
+			const c = centers[i];
 			const dx = (u - c.x) * aspect;
 			const dy = v - c.y;
-			w += Math.exp(-(dx * dx + dy * dy) * 8) * c.k;
+			w += expNeg((dx * dx + dy * dy) * 8) * c.k;
 		}
-		return clamp(w, 0, 1);
+		return w > 1 ? 1 : w;
 	}
 
 	// Depth: the field melts away toward the block's edges, so it reads as far behind the cards.
@@ -855,8 +937,40 @@ function newSignal(env) {
 		return fu * fu * (3 - 2 * fu) * fv * fv * (3 - 2 * fv);
 	}
 
+	// `edge` is separable: a curve of u times a curve of v (depthFade is fu(u) * fv(v) too), so
+	// two 256-entry tables answer it with one multiply per call instead of four trig calls and a
+	// pow pair. They only depend on Depth.
+	const EDGE_N = 256;
+
+	function edgeTables() {
+		if (state.edge && state.edge.depth === state.depth) {
+			return state.edge;
+		}
+		const eu = new Float64Array(EDGE_N);
+		const ev = new Float64Array(EDGE_N);
+		for (let i = 0; i < EDGE_N; i++) {
+			const t = (i + 0.5) / EDGE_N;
+			const s = Math.sin(t * Math.PI);
+			let fu = 1;
+			let fv = 1;
+			if (state.depth) {
+				const a = clamp(Math.min(t, 1 - t) / 0.18, 0, 1);
+				const b = clamp(Math.min(t, 1 - t) / 0.24, 0, 1);
+				fu = a * a * (3 - 2 * a);
+				fv = b * b * (3 - 2 * b);
+			}
+			eu[i] = Math.pow(s, 0.8) * fu;
+			ev[i] = Math.pow(s, 1.4) * fv;
+		}
+		state.edge = { depth: state.depth, eu: eu, ev: ev };
+		return state.edge;
+	}
+
 	function edge(u, v) {
-		return Math.pow(Math.sin(u * Math.PI), 0.8) * Math.pow(Math.sin(clamp(v, 0, 1) * Math.PI), 1.4) * depthFade(u, v);
+		const t = edgeTables();
+		const iu = clamp((u * EDGE_N) | 0, 0, EDGE_N - 1);
+		const iv = clamp((v * EDGE_N) | 0, 0, EDGE_N - 1);
+		return t.eu[iu] * t.ev[iv];
 	}
 
 	function aurora(key, time, strength, r, g, b) {
@@ -878,6 +992,69 @@ function newSignal(env) {
 			}
 		}
 		images.UpdateRgba(s.id, buf, AUR_W, AUR_H);
+		return s.id;
+	}
+
+	// A soft edge for the wash in every case: Depth off must not turn the theme into a hard
+	// rectangle of colour, so this fade does not depend on `depthFade`.
+	function washFade(u, v) {
+		const fu = clamp(Math.min(u, 1 - u) / 0.16, 0, 1);
+		const fv = clamp(Math.min(v, 1 - v) / 0.22, 0, 1);
+		return fu * fu * (3 - 2 * fu) * fv * fv * (3 - 2 * fv);
+	}
+
+	// Aurora's colour: three drifting washes under the field, at low alpha so the ink on top
+	// stays readable. Drawn at 1/4 scale like the mist (it is a gradient, not detail) and faded
+	// at its own edges always (see `washFade`), so Depth off cannot make it a hard rectangle.
+	function wash(key, strength, still) {
+		const WASH_W = 96;
+		const WASH_H = 64;
+		const s = surface("wash:" + key, WASH_W, WASH_H);
+		if (!s) {
+			return null;
+		}
+		const time = still ? 2.4 : osClock() * 0.4;
+		const maxA = (theme.IsDark() ? 88 : 46) * strength;
+		const buf = s.buf;
+		// The three washes drift with time alone: their centres were being recomputed for every
+		// pixel of the surface (18k sin/cos pairs a tick) for a value that never varies per pixel.
+		const cx = [];
+		const cy = [];
+		for (let i = 0; i < AURORA.length; i++) {
+			const phase = i * 2.1;
+			cx[i] = 0.5 + 0.4 * Math.sin(time * (0.53 + i * 0.11) + phase);
+			cy[i] = 0.5 + 0.3 * Math.cos(time * (0.37 + i * 0.09) + phase * 1.6);
+		}
+		for (let y = 0; y <= WASH_H - 1; y++) {
+			const v = (y + 0.5) / WASH_H;
+			for (let x = 0; x <= WASH_W - 1; x++) {
+				const u = (x + 0.5) / WASH_W;
+				let r = 0;
+				let g = 0;
+				let b = 0;
+				let sum = 0;
+				for (let i = 0; i < AURORA.length; i++) {
+					const dx = (u - cx[i]) * 1.35;
+					const dy = v - cy[i];
+					const k = expNeg((dx * dx + dy * dy) * 4);
+					r += AURORA[i][0] * k;
+					g += AURORA[i][1] * k;
+					b += AURORA[i][2] * k;
+					sum += k;
+				}
+				const alpha = sum < 0.0001 ? 0 : clamp(sum * maxA * washFade(u, v), 0, 255);
+				if (alpha < 1) {
+					writeu32(buf, (y * WASH_W + x) * 4, 0);
+				} else {
+					writeu32(
+						buf,
+						(y * WASH_W + x) * 4,
+						Math.floor(r / sum) + Math.floor(g / sum) * 256 + Math.floor(b / sum) * 65536 + Math.floor(alpha) * 16777216,
+					);
+				}
+			}
+		}
+		images.UpdateRgba(s.id, buf, WASH_W, WASH_H);
 		return s.id;
 	}
 
@@ -1681,6 +1858,7 @@ function newSignal(env) {
 		// Canvas shaped like the block it fills, so dots stay round: wide beside the number, taller under it.
 		state.bgW = 560;
 		state.bgH = tall ? 400 : 180;
+		state.bgAspect = (state.bgW / state.bgH) * 0.77;
 		if (kind === "none") {
 			return null;
 		}
@@ -1778,21 +1956,32 @@ function newSignal(env) {
 			return statusDot(p, busy, size ?? 6, false, still);
 		};
 		const out = [];
+		const defs = screenWidgets(p, screen);
+		for (let i = 0; i < defs.length; i++) {
+			const def = defs[i];
+			kit.key = screen + ":" + i + ":" + def.id;
+			kit.widget = def;
+			let node;
+			try {
+				node = def.render(kit);
+			} catch (e) {
+				console.log("[signal] widget " + def.id + ": " + String(e));
+				out.push(label("! " + def.id, { color: "text-weak" }));
+				continue;
+			}
+			if (node) {
+				out.push(node);
+			}
+		}
+		return out;
+	}
+
+	function screenWidgets(p, screen) {
+		const out = [];
 		for (let i = 1; i <= Prefs.SLOTS[screen]; i++) {
 			const def = Widgets.byId[p[screen + "W" + i]];
 			if (def) {
-				kit.key = screen + ":" + i + ":" + def.id;
-				let node;
-				try {
-					node = def.render(kit);
-				} catch (e) {
-					console.log("[signal] widget " + def.id + ": " + String(e));
-					out.push(label("! " + def.id, { color: "text-weak" }));
-					continue;
-				}
-				if (node) {
-					out.push(node);
-				}
+				out.push(def);
 			}
 		}
 		return out;
@@ -1802,100 +1991,108 @@ function newSignal(env) {
 	// A faded OpenMono number with facts, 14-day bars and the session square, over a living
 	// background, with the screen's widgets beside it (flank) or under it (stack).
 
-	function hero(s, screen, p, view, nowMs) {
-		const still = p.respectReducedMotion === true && view != null && view.reducedMotion === true;
-		const busy = s.busy > 0;
-		// The big number is a choice: tokens (falls back to sessions until the server answers),
-		// sessions, spend, or nothing at all so the widgets carry the hero alone.
-		let mode = screen === "home" ? p.homeCenter : p.draftCenter;
-		if (mode === "tokens" && s.today.tokens <= 0) {
-			mode = "sessions";
-		}
-		let bigText;
-		let bigLabel;
-		if (mode === "tokens") {
-			bigText = compact(s.today.tokens);
-			bigLabel = t("signal.tokensToday");
-		} else if (mode === "cost") {
-			bigText = money(s.today.cost);
-			bigLabel = t("signal.costToday");
-		} else {
-			bigText = String(s.today.count);
-			bigLabel = t("signal.sessionsTodayLower");
-		}
+	// The hero's centre at two sizes: label, number, facts, 14-day bars and the session
+	// square. `mini` uses the same structure at roughly half the type, so a change here shows
+	// up in both the screen and its map.
+	const HERO_CENTER = {
+		factSize: 11,
+		factGap: 5,
+		sepGap: 8,
+		spacer: 8,
+		statusGap: 7,
+		statusTop: 8,
+		dot: 7,
+		minW: 280,
+		colGap: 4,
+		label: { tracking: 0.32 },
+		number: { size: 56, lineHeight: 64 },
+	};
 
+	const MINI_CENTER = {
+		factSize: 9,
+		factGap: 4,
+		sepGap: 6,
+		spacer: 4,
+		statusGap: 6,
+		statusTop: 4,
+		dot: 5,
+		minW: 220,
+		colGap: 2,
+		label: { size: 9, tracking: 0.3 },
+		number: { size: 32, lineHeight: 36 },
+	};
+
+	function centerBlock(p, s, screen, sizes, still) {
+		const busy = s.busy > 0;
+		const centerNow = centerValue(p, s, screen);
+		if (centerNow.mode === "none") {
+			return null;
+		}
 		const facts = [];
 		function fact(value, name) {
 			if (facts.length > 0 && p.separators) {
-				facts.push(ui.text("/", { size: 11, mono: true, color: "text-faint", noWrap: true }));
+				facts.push(ui.text("/", { size: sizes.factSize, mono: true, color: "text-faint", noWrap: true }));
 			}
 			facts.push(
-				ui.row({ gap: 5, align: "center" }, [
-					ui.text(value, { size: 11, weight: "medium", mono: true, tabular: true, color: INK, opacity: 0.75, noWrap: true }),
-					ui.text(name, { size: 11, mono: true, color: "text-muted", noWrap: true }),
+				ui.row({ gap: sizes.factGap, align: "center" }, [
+					ui.text(value, { size: sizes.factSize, weight: "medium", mono: true, tabular: true, color: INK, opacity: 0.75, noWrap: true }),
+					ui.text(name, { size: sizes.factSize, mono: true, color: "text-muted", noWrap: true }),
 				]),
 			);
 		}
-		if (mode !== "sessions") {
+		if (centerNow.mode !== "sessions") {
 			fact(String(s.today.count), t("signal.factSessions"));
 		}
 		if (s.streak > 0) {
 			fact(String(s.streak) + "d", t("signal.factStreak"));
 		}
-		if (s.today.cost > 0 && mode !== "cost") {
+		if (s.today.cost > 0 && centerNow.mode !== "cost") {
 			fact(money(s.today.cost), t("signal.factCost"));
 		}
-
-		const center = [
-			label(bigLabel, { tracking: 0.32 }),
-			ui.text(bigText, {
-				size: 56,
-				weight: "regular",
-				mono: true,
-				tabular: true,
-				color: INK,
-				opacity: 0.62,
-				noWrap: true,
-				lineHeight: 64,
-			}),
+		const parts = [
+			label(centerNow.label, sizes.label),
+			ui.text(
+				centerNow.text,
+				Object.assign({ weight: "regular", mono: true, tabular: true, color: INK, opacity: 0.62, noWrap: true }, sizes.number),
+			),
 		];
 		if (facts.length > 0) {
-			center.push(ui.row({ gap: p.separators ? 8 : 16, align: "center", justify: "center" }, facts));
+			parts.push(ui.row({ gap: p.separators ? sizes.sepGap : sizes.sepGap * 2, align: "center", justify: "center" }, facts));
 		}
-		center.push(ui.box({ h: 8 }));
-		center.push(miniBars(s));
-		center.push(
-			ui.row({ gap: 7, align: "center", pt: 8 }, [
-				statusDot(p, busy, 7, true, still),
+		parts.push(ui.box({ h: sizes.spacer }));
+		parts.push(miniBars(s));
+		parts.push(
+			ui.row({ gap: sizes.statusGap, align: "center", pt: sizes.statusTop }, [
+				statusDot(p, busy, sizes.dot, true, still),
 				ui.text(busy ? t("signal.thinking", { count: s.busy }) : t("signal.quiet"), {
-					size: 11,
+					size: sizes.factSize,
 					mono: true,
 					color: busy ? "text-base" : "text-muted",
 					noWrap: true,
 				}),
 			]),
 		);
-		const centerCol = mode === "none" ? null : ui.col({ minW: 280, align: "center", justify: "center", gap: 4 }, center);
+		return ui.col({ minW: sizes.minW, align: "center", justify: "center", gap: sizes.colGap }, parts);
+	}
+
+	function hero(s, screen, p, view, nowMs) {
+		const still = p.respectReducedMotion === true && view != null && view.reducedMotion === true;
+		const busy = s.busy > 0;
+		const centerCol = centerBlock(p, s, screen, HERO_CENTER, still);
 
 		state.depth = p.depth === true;
+		state.glass = isAurora(p) ? glass() : null;
+		state.intensity = clamp((tonumber(p.motionIntensity) ?? 100) / 100, 0, 2);
 		const ws = renderWidgets(s, screen, p, nowMs, still);
-		const layout = screen === "home" ? p.homeLayout : p.draftLayout;
-		// Balanced rows of equal cells: 4 -> 2+2, 5 -> 3+2, 6 -> 3+3, so columns line up.
+		// Flank only on New session: the Home block is ~686 px and two cards beside the number
+		// need ~808, so they wrapped. Home always stacks.
+		const layout = screen === "home" ? "stack" : p.draftLayout;
+		// Balanced rows of equal cells, in the screen's column count (3 on Home, 4 on New session).
 		function grid(list) {
-			const n = list.length;
 			const cols = screen === "home" ? 3 : 4;
-			const rowsN = Math.ceil(n / cols);
-			let i = 0;
-			const rows = [];
-			for (let r = 1; r <= rowsN; r++) {
-				const take = Math.ceil((n - i) / (rowsN - r + 1));
-				const row = [];
-				for (let c = 1; c <= take; c++) {
-					row.push(list[i]);
-					i += 1;
-				}
-				rows.push(ui.row({ align: "start", justify: "center", gap: state.depth ? PLATE_GAP : CELL_GAP, wrap: true }, row));
-			}
+			const rows = balancedChunks(list, cols).map((row) =>
+				ui.row({ align: "start", justify: "center", gap: state.depth ? PLATE_GAP : CELL_GAP, wrap: true }, row),
+			);
 			return ui.col({ w: "full", align: "center", gap: state.depth ? PLATE_GAP : ROW_GAP }, rows);
 		}
 
@@ -1921,6 +2118,12 @@ function newSignal(env) {
 		const body = [];
 		const kind = screen === "home" ? p.homeMotion : p.draftMotion;
 		const tall = !(flank && ws.length === 2);
+		if (state.glass) {
+			const id = wash(screen, state.intensity, still);
+			if (id) {
+				body.push(ui.image({ image: id, w: "full", h: "full", fit: "fill", pin: { left: 0, top: 0, right: 0, bottom: 0 } }));
+			}
+		}
 		const bg = background(screen, kind, p, busy, still, tall);
 		if (bg) {
 			body.push(
@@ -2023,24 +2226,150 @@ function newSignal(env) {
 	}
 
 	// ── Settings preview ────────────────────────────────────────────────────────────────────
-	// The same Home block or New session hero, live, inside a framed card at the top of the
-	// settings page, so every change shows up without leaving settings.
+	// A miniature map of the screen, not a second copy of it. Rendering the block itself made
+	// the cards wrap inside the narrower settings page into an arrangement the app never shows
+	// (two cards, a lonesome third, two more) and it took over the whole page. This keeps the
+	// screen's real geometry — three columns on Home, four on New session, the flank beside the
+	// number there — in flexible columns that hold at any window width, with the plates, the
+	// rules and the living field following their own settings.
+
+	const MINI_GAP = 8;
+	// The real card is CELL_W plus the card padding (14 each side) = 216 on Home; the draft
+	// block is wider and lays four, so its plates are proportionally smaller.
+	const MINI_CELL = 216;
+	const MINI_CELL_DRAFT = 150;
+	const MINI_TILE_H = 26;
+
+	// One plate per widget. Home grows its plates to share the frame (its real block keeps three
+	// columns at every window size); New session fixes their width so the row wraps exactly where
+	// the real flank row does.
+	function miniTile(def, width, grow) {
+		const glassed = state.glass;
+		const props = {
+			w: grow ? 0 : width,
+			maxW: width,
+			h: MINI_TILE_H,
+			align: "center",
+			justify: "center",
+		};
+		if (grow) {
+			props.grow = 1;
+			props.shrink = true;
+		}
+		if (state.depth) {
+			props.radius = 6;
+			props.fill = glassed ? glassed.fill : "bg-base";
+			props.opacity = glassed ? 1 : 0.86;
+			props.border = glassed ? glassed.edge : "border-weak";
+			props.shadow = "floating";
+		}
+		return ui.box(props, [
+			ui.row({ w: "full", gap: 5, align: "center", justify: "center" }, [
+				ui.icon(def.icon, { size: 10, color: "text-muted" }),
+				ui.text(t(def.title), {
+					size: 9,
+					mono: true,
+					color: "text-weak",
+					noWrap: true,
+					truncate: true,
+					shrink: true,
+					minW: 0,
+				}),
+			]),
+		]);
+	}
+
+	function miniGrid(defs, cols, width, grow) {
+		const rows = balancedChunks(defs, cols).map((chunk) =>
+			ui.row(
+				{ w: "full", align: "center", justify: "center", gap: MINI_GAP, wrap: !grow },
+				chunk.map((def) => miniTile(def, width, grow)),
+			),
+		);
+		return ui.col({ w: "full", align: "center", gap: MINI_GAP }, rows);
+	}
+
+	function miniBody(p, s, nowMs, screen, still) {
+		const busy = s.busy > 0;
+		const [hour, minute] = localParts(nowMs, s.offset);
+		const title = p.titleText !== "" || p.userName !== "" ? greeting(p, hour) : "SIGNAL";
+		const header = ui.row({ w: "full", gap: 8, align: "center" }, [
+			ui.box({ w: 6, h: 6, fill: INK }),
+			label(title, { color: INK, size: 9, weight: "bold", tracking: 0.14 }),
+			ui.spacer({ grow: 1 }),
+			ui.row({ gap: 5, align: "center" }, [
+				statusDot(p, busy, 5, true, still),
+				label(busy ? t("signal.running", { count: s.busy }) : t("signal.idle"), { size: 9 }),
+			]),
+			label(i18n.Date(nowMs, "monthDay") + "  " + pad2(hour) + ":" + pad2(minute), { size: 9 }),
+		]);
+		const defs = screenWidgets(p, screen);
+		const center = centerBlock(p, s, screen, MINI_CENTER, still);
+		const layout = screen === "home" ? "stack" : p.draftLayout;
+		const cols = screen === "home" ? 3 : 4;
+		const tileW = screen === "home" ? MINI_CELL : MINI_CELL_DRAFT;
+		// Home scales its grid; the New session block is wider than this frame, so its plates keep
+		// their width and wrap (at 820 the real flank row wraps too).
+		const grow = screen === "home";
+		const stack = [];
+		if (layout === "flank" && defs.length >= 2 && center !== null) {
+			stack.push(
+				ui.row({ w: "full", align: "center", justify: "center", gap: 14, wrap: !grow }, [
+					miniTile(defs[0], tileW, grow),
+					center,
+					miniTile(defs[1], tileW, grow),
+				]),
+			);
+			if (defs.length > 2) {
+				stack.push(miniGrid(defs.slice(2), cols, tileW, grow));
+			}
+		} else {
+			if (center) {
+				stack.push(center);
+			}
+			if (defs.length > 0) {
+				stack.push(miniGrid(defs, cols, tileW, grow));
+			}
+		}
+		const parts = [header];
+		if (p.separators) {
+			parts.push(rule());
+		}
+		parts.push(ui.col({ w: "full", align: "center", gap: 10 }, stack));
+		if (p.separators) {
+			parts.push(rule());
+		}
+		return ui.col({ w: "full", align: "center", gap: 12 }, parts);
+	}
 
 	function preview(p, view, screen) {
 		tick.Version();
 		changed.Version();
 		const [s, nowMs] = scanNow();
 		state.lastPreview = nowMs;
-		let content;
-		if (screen === "home") {
-			content = p.home ? homeBody(p, view, s, nowMs) : null;
+		const still = p.respectReducedMotion === true && view != null && view.reducedMotion === true;
+		state.depth = p.depth === true;
+		state.glass = isAurora(p) ? glass() : null;
+		state.intensity = clamp((tonumber(p.motionIntensity) ?? 100) / 100, 0, 2);
+		const live = screen === "home" ? p.home : p.newSession;
+		const kids = [];
+		if (!live) {
+			kids.push(ui.box({ w: "full", py: 24, align: "center", justify: "center" }, [label(t("preview.off"))]));
 		} else {
-			content = p.newSession ? hero(s, "draft", p, view, nowMs) : null;
+			const kind = screen === "home" ? p.homeMotion : p.draftMotion;
+			if (state.glass) {
+				const washId = wash("preview", state.intensity, still);
+				if (washId) {
+					kids.push(ui.image({ image: washId, w: "full", h: "full", fit: "fill", pin: { left: 0, top: 0, right: 0, bottom: 0 } }));
+				}
+			}
+			const field = background("preview", kind, p, s.busy > 0, still, false);
+			if (field) {
+				kids.push(ui.image({ image: field, w: "full", h: "full", fit: "fill", pin: { left: 0, top: 0, right: 0, bottom: 0 } }));
+			}
+			kids.push(miniBody(p, s, nowMs, screen, still));
 		}
-		if (!content) {
-			content = ui.box({ w: "full", py: 40, align: "center", justify: "center" }, [label(t("preview.off"))]);
-		}
-		return ui.box({ w: "full", radius: 12, border: "border-weak", fill: "bg-base", clip: true, py: 8, px: 8 }, [content]);
+		return ui.box({ w: "full", radius: 12, border: "border-weak", fill: "bg-base", clip: true, px: 16, py: 14 }, kids);
 	}
 
 	function reset() {

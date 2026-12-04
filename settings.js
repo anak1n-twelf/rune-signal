@@ -41,20 +41,34 @@ function switchRow(view, env, key) {
 	);
 }
 
+// A slot row keeps the host's shortest height; the wider select leaves room for the longest
+// widget name in either language ("Cuadrícula de actividad").
+const COMPACT_ROW_H = 44;
+const COMPACT_SELECT_W = 240;
+
 function selectRow(view, env, key, values, prefix, title, description) {
 	const opts = [];
 	for (const value of values) {
 		opts.push({ value: value, label: env.t((prefix ?? key) + "." + value) });
 	}
+	const rowTitle = title ?? env.t("row." + key);
+	const row = {
+		id: "signal." + key,
+		title: rowTitle,
+	};
+	// An empty string asks for the compact row: no description line, and the shortest height the
+	// host gives a row, so six widget slots take 270 px instead of 585.
+	if (description === "") {
+		row.h = COMPACT_ROW_H;
+	} else {
+		row.description = description ?? env.t("row." + key + ".description");
+	}
 	return ui.settingsRow(
-		{
-			id: "signal." + key,
-			title: title ?? env.t("row." + key),
-			description: description ?? env.t("row." + key + ".description"),
-		},
+		row,
 		ui.select({
 			key: "sg-select-" + key,
-			w: 170,
+			label: rowTitle,
+			w: description === "" ? COMPACT_SELECT_W : 170,
 			options: opts,
 			value: String(env.prefs.Get()[key]),
 			onChange: (event) => {
@@ -160,8 +174,9 @@ function widgetRows(view, env, rows, screen) {
 	for (const id of Widgets.ids) {
 		values.push(id);
 	}
+	// One line per slot: repeating the hint under all six rows doubled the section's height.
 	for (let i = 1; i <= Prefs.SLOTS[screen]; i++) {
-		rows.push(selectRow(view, env, screen + "W" + i, values, "widget", env.t("row.widget", { n: i }), env.t("row.widget.description")));
+		rows.push(selectRow(view, env, screen + "W" + i, values, "widget", env.t("row.widget", { n: i }), ""));
 	}
 }
 
@@ -208,7 +223,6 @@ function render(view, env) {
 		homeRows.push(textRow(view, env, "titleText", env.t("row.titleText.placeholder")));
 		homeRows.push(selectRow(view, env, "homeCenter", Prefs.CENTERS, "center", env.t("row.center"), env.t("row.center.description")));
 		homeRows.push(selectRow(view, env, "homeMotion", Prefs.MOTIONS, "motion", env.t("row.motion"), env.t("row.motion.description")));
-		homeRows.push(selectRow(view, env, "homeLayout", Prefs.LAYOUTS, "layout", env.t("row.layout"), env.t("row.layout.description")));
 		widgetRows(view, env, homeRows, "home");
 	}
 	const draftRows = [switchRow(view, env, "newSession")];
@@ -219,6 +233,7 @@ function render(view, env) {
 		widgetRows(view, env, draftRows, "draft");
 	}
 	const styleRows = [
+		selectRow(view, env, "theme", Prefs.THEMES, "theme"),
 		switchRow(view, env, "depth"),
 		switchRow(view, env, "separators"),
 		numberRow(view, env, "motionIntensity", 0, 200, 10, "%"),
@@ -229,9 +244,9 @@ function render(view, env) {
 	styleRows.push(switchRow(view, env, "respectReducedMotion"));
 	return ui.col({ w: "full", gap: 16 }, [
 		previewBlock(view, env),
+		ui.settingsList({ title: env.t("section.style") }, styleRows),
 		ui.settingsList({ title: env.t("section.home") }, homeRows),
 		ui.settingsList({ title: env.t("section.newSession") }, draftRows),
-		ui.settingsList({ title: env.t("section.style") }, styleRows),
 		ui.row({ w: "full" }, [
 			ui.button({
 				text: env.t("action.reset"),
@@ -247,7 +262,7 @@ function render(view, env) {
 
 function entries(env) {
 	const out = [];
-	for (const key of ["home", "userName", "titleText", "newSession", "depth", "separators", "motionIntensity", "motionColor", "statusColor", "fadeSeconds", "respectReducedMotion"]) {
+	for (const key of ["home", "userName", "titleText", "newSession", "theme", "depth", "separators", "motionIntensity", "motionColor", "statusColor", "fadeSeconds", "respectReducedMotion"]) {
 		out.push({ id: "signal." + key, title: env.t("row." + key), keywords: "signal " + key });
 	}
 	return out;

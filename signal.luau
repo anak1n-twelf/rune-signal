@@ -2,10 +2,12 @@
 -- "Signal": the Home block and the New session screen in the OpenCode voice. Official 1.15
 -- only (home.main and new-session.composer.after, ui.* nodes and Images:CreateSurface).
 --
--- Monochrome, e-ink style: one ink, OpenMono and the app's icons. Both screens share a hero:
--- a faded number over a living background (ink aurora, a swarm of fine dots or contour lines)
--- with up to six widgets on Home and four on New session from widgets.luau. The session square is the only colour: it glows
--- while sessions think and fades to grey when they stop.
+-- One ink, OpenMono and the app's icons, with two themes over it: `ink` is the e-ink look the
+-- plugin shipped with, `aurora` puts colour under the field and glass in the cards. Both
+-- screens share a hero: a faded number over a living background (ink aurora, a swarm of fine
+-- dots or contour lines) with up to six widgets on Home and four on New session from
+-- widgets.luau. In ink the session square is the only colour: it glows while sessions
+-- think and fades to grey when they stop.
 
 local ui = require("@opencode/ui")
 local Widgets = require("./widgets")
@@ -379,6 +381,24 @@ function M.new(env: any)
 		return state.cache
 	end
 
+	-- Balanced rows of at most `cols`: 4 -> 2+2, 5 -> 3+2, 6 -> 3+3, so columns line up.
+	local function balancedChunks(list: { any }, cols: number): { { any } }
+		local total = #list
+		local rowsN = math.ceil(total / cols)
+		local i = 1
+		local rows = {}
+		for r = 1, rowsN do
+			local take = math.ceil((total - i + 1) / (rowsN - r + 1))
+			local row = {}
+			for _ = 1, take do
+				table.insert(row, list[i])
+				i += 1
+			end
+			table.insert(rows, row)
+		end
+		return rows
+	end
+
 	local function localParts(nowMs: number, offset: number): (number, number)
 		local ms = (nowMs + offset * 1000) % DAY
 		return math.floor(ms / 3600000), math.floor((ms % 3600000) / 60000)
@@ -393,6 +413,25 @@ function M.new(env: any)
 			return "afternoon"
 		end
 		return "evening"
+	end
+
+	-- What the big number says: tokens (falls back to sessions until the server answers),
+	-- sessions, spend, or nothing at all so the widgets carry the hero alone.
+	local function centerValue(p: any, s: any, screen: string): any
+		local mode = if screen == "home" then p.homeCenter else p.draftCenter
+		if mode == "tokens" and s.today.tokens <= 0 then
+			mode = "sessions"
+		end
+		if mode == "tokens" then
+			return { mode = mode, text = compact(s.today.tokens), label = t("signal.tokensToday") }
+		end
+		if mode == "cost" then
+			return { mode = mode, text = money(s.today.cost), label = t("signal.costToday") }
+		end
+		if mode == "sessions" then
+			return { mode = mode, text = tostring(s.today.count), label = t("signal.sessionsTodayLower") }
+		end
+		return { mode = mode, text = "", label = "" }
 	end
 
 	local function greeting(p: any, hour: number): string
@@ -607,21 +646,30 @@ function M.new(env: any)
 		if not state.depth then
 			return content
 		end
+		local glassed = state.glass
+		local lift = {
+			pin = { left = 0, top = 0, right = 0, bottom = 0 },
+			radius = PLATE_RADIUS,
+		}
+		-- Dark themes lift the plate a step above the page; light ones stay paper white.
+		-- Aurora takes the same step as a faint sheen on the glass.
+		if glassed then
+			if glassed.sheen then
+				lift.fill = glassed.sheen
+			end
+		elseif theme:IsDark() then
+			lift.fill = "surface-hover"
+		end
 		return ui.box({ w = CELL_W + PLATE_PX * 2 }, {
 			ui.box({
 				pin = { left = 0, top = 0, right = 0, bottom = 0 },
 				radius = PLATE_RADIUS,
-				fill = "bg-base",
-				opacity = 0.86,
-				border = "border-weak",
+				fill = if glassed then glassed.fill else "bg-base",
+				opacity = if glassed then 1 else 0.86,
+				border = if glassed then glassed.edge else "border-weak",
 				shadow = "floating",
 			}),
-			ui.box({
-				pin = { left = 0, top = 0, right = 0, bottom = 0 },
-				radius = PLATE_RADIUS,
-				-- Dark themes lift the plate a step above the page; light ones stay paper white.
-				fill = if theme:IsDark() then "surface-hover" else nil,
-			}),
+			ui.box(lift),
 			ui.box({ px = PLATE_PX, py = PLATE_PY }, { content }),
 		})
 	end
@@ -679,6 +727,34 @@ function M.new(env: any)
 		return parseHex(Prefs.COLORS[name] or "#3FB950")
 	end
 
+	-- ── Themes ──────────────────────────────────────────────────────────────────────────────
+	-- `ink` is the e-ink look the plugin shipped with, unchanged. `aurora` changes surfaces
+	-- only: a colour wash under the living field and glass cards the page shows through. Type,
+	-- sizes and placement are identical in both, so switching never moves a widget. To add a
+	-- theme, add its id to Prefs.THEMES and its name to both locales, then branch here and in
+	-- `wash`.
+
+	local function rgb(hex: string): { number }
+		local r, g, b = parseHex(hex)
+		return { r, g, b }
+	end
+
+	local AURORA = { rgb("#A78BFA"), rgb("#22D3EE"), rgb("#2DD4BF") }
+
+	local function isAurora(p: any): boolean
+		return p.theme == "aurora"
+	end
+
+	-- The glass a card sits on: the theme's surface, mostly opaque, with a hairline edge.
+	local function glass(): any
+		local sr, sg, sb = parseHex(tostring(theme:Resolve("surface-1") or "#262626"))
+		return {
+			fill = hexA(sr, sg, sb, if theme:IsDark() then 160 else 200),
+			edge = if theme:IsDark() then hexA(255, 255, 255, 40) else hexA(0, 0, 0, 26),
+			sheen = if theme:IsDark() then hexA(255, 255, 255, 12) else nil,
+		}
+	end
+
 	-- The session square: the status colour while busy (breathing), fading to grey once
 	-- the last session stops; plain grey when idle.
 	local function statusDot(p: any, busy: boolean, size: number, fade: boolean, still: boolean): any
@@ -718,6 +794,23 @@ function M.new(env: any)
 		{ sx = 0.13, sy = 0.41, px = 5.3, py = 3.7, k = 0.55 },
 	}
 
+	-- exp(-x) for x in [0, 32) in 1/32 steps: the living field evaluates thousands of gaussians
+	-- per tick, and math.exp in that loop is most of a 20 ms rebuild; a lookup is exact to within a
+	-- third of a percent on a soft, low-alpha field.
+	local EXP_N = 1024
+	local EXP = table.create(EXP_N)
+	for i = 0, EXP_N - 1 do
+		EXP[i] = math.exp(-i / 32)
+	end
+
+	local function expNeg(x: number): number
+		local i = math.floor(x * 32)
+		if i < EXP_N then
+			return EXP[i]
+		end
+		return 0
+	end
+
 	local function cloudCenters(time: number): { any }
 		local centers = {}
 		for i, c in CLOUDS do
@@ -732,12 +825,14 @@ function M.new(env: any)
 
 	local function cloud(centers: { any }, u: number, v: number): number
 		local w = 0
-		for _, c in centers do
-			local dx = (u - c.x) * (state.bgW or 560) / (state.bgH or 180) * 0.77
+		local aspect = state.bgAspect
+		for i = 1, #centers do
+			local c = centers[i]
+			local dx = (u - c.x) * aspect
 			local dy = v - c.y
-			w += math.exp(-(dx * dx + dy * dy) * 8) * c.k
+			w += expNeg((dx * dx + dy * dy) * 8) * c.k
 		end
-		return math.clamp(w, 0, 1)
+		return if w > 1 then 1 else w
 	end
 
 	-- Depth: the field melts away toward the block's edges, so it reads as far behind the cards.
@@ -750,8 +845,40 @@ function M.new(env: any)
 		return fu * fu * (3 - 2 * fu) * fv * fv * (3 - 2 * fv)
 	end
 
+	-- `edge` is separable: a curve of u times a curve of v (depthFade is fu(u) * fv(v) too), so
+	-- two 256-entry tables answer it with one multiply per call instead of four trig calls and a
+	-- pow pair. They only depend on Depth.
+	local EDGE_N = 256
+
+	local function edgeTables(): any
+		local cached = state.edge
+		if cached and cached.depth == state.depth then
+			return cached
+		end
+		local eu = table.create(EDGE_N)
+		local ev = table.create(EDGE_N)
+		for i = 0, EDGE_N - 1 do
+			local t = (i + 0.5) / EDGE_N
+			local s = math.sin(t * math.pi)
+			local fu, fv = 1, 1
+			if state.depth then
+				local a = math.clamp(math.min(t, 1 - t) / 0.18, 0, 1)
+				local b = math.clamp(math.min(t, 1 - t) / 0.24, 0, 1)
+				fu = a * a * (3 - 2 * a)
+				fv = b * b * (3 - 2 * b)
+			end
+			eu[i] = (s ^ 0.8) * fu
+			ev[i] = (s ^ 1.4) * fv
+		end
+		state.edge = { depth = state.depth, eu = eu, ev = ev }
+		return state.edge
+	end
+
 	local function edge(u: number, v: number): number
-		return (math.sin(u * math.pi) ^ 0.8) * (math.sin(math.clamp(v, 0, 1) * math.pi) ^ 1.4) * depthFade(u, v)
+		local t = edgeTables()
+		local iu = math.clamp(math.floor(u * EDGE_N), 0, EDGE_N - 1)
+		local iv = math.clamp(math.floor(v * EDGE_N), 0, EDGE_N - 1)
+		return t.eu[iu] * t.ev[iv]
 	end
 
 		local function aurora(key: string, time: number, strength: number, r: number, g: number, b: number): any
@@ -772,6 +899,65 @@ function M.new(env: any)
 			end
 		end
 		images:UpdateRgba(s.id, buf, AUR_W, AUR_H)
+		return s.id
+	end
+
+	-- A soft edge for the wash in every case: Depth off must not turn the theme into a hard
+	-- rectangle of colour, so this fade does not depend on `depthFade`.
+	local function washFade(u: number, v: number): number
+		local fu = math.clamp(math.min(u, 1 - u) / 0.16, 0, 1)
+		local fv = math.clamp(math.min(v, 1 - v) / 0.22, 0, 1)
+		return fu * fu * (3 - 2 * fu) * fv * fv * (3 - 2 * fv)
+	end
+
+	-- Aurora's colour: three drifting washes under the field, at low alpha so the ink on top
+	-- stays readable. Drawn at 1/4 scale like the mist (it is a gradient, not detail) and faded
+	-- at its own edges always (see `washFade`), so Depth off cannot make it a hard rectangle.
+	local function wash(key: string, strength: number, still: boolean): any
+		local WASH_W = 96
+		local WASH_H = 64
+		local s = surface("wash:" .. key, WASH_W, WASH_H)
+		if not s then
+			return nil
+		end
+		local time = if still then 2.4 else os.clock() * 0.4
+		local maxA = (if theme:IsDark() then 88 else 46) * strength
+		local buf = s.buf
+		-- The three washes drift with time alone: their centres were being recomputed for every
+		-- pixel of the surface (18k sin/cos pairs a tick) for a value that never varies per pixel.
+		local cx, cy = table.create(#AURORA), table.create(#AURORA)
+		for i = 1, #AURORA do
+			local phase = (i - 1) * 2.1
+			cx[i] = 0.5 + 0.4 * math.sin(time * (0.53 + (i - 1) * 0.11) + phase)
+			cy[i] = 0.5 + 0.3 * math.cos(time * (0.37 + (i - 1) * 0.09) + phase * 1.6)
+		end
+		for y = 0, WASH_H - 1 do
+			local v = (y + 0.5) / WASH_H
+			for x = 0, WASH_W - 1 do
+				local u = (x + 0.5) / WASH_W
+				local r, g, b, sum = 0, 0, 0, 0
+				for i = 1, #AURORA do
+					local dx = (u - cx[i]) * 1.35
+					local dy = v - cy[i]
+					local k = expNeg((dx * dx + dy * dy) * 4)
+					r += AURORA[i][1] * k
+					g += AURORA[i][2] * k
+					b += AURORA[i][3] * k
+					sum += k
+				end
+				local alpha = if sum < 0.0001 then 0 else math.clamp(sum * maxA * washFade(u, v), 0, 255)
+				if alpha < 1 then
+					buffer.writeu32(buf, (y * WASH_W + x) * 4, 0)
+				else
+					buffer.writeu32(
+						buf,
+						(y * WASH_W + x) * 4,
+						math.floor(r / sum) + math.floor(g / sum) * 256 + math.floor(b / sum) * 65536 + math.floor(alpha) * 16777216
+					)
+				end
+			end
+		end
+		images:UpdateRgba(s.id, buf, WASH_W, WASH_H)
 		return s.id
 	end
 
@@ -1495,6 +1681,7 @@ function M.new(env: any)
 	local function background(key: string, kind: string, p: any, busy: boolean, still: boolean, tall: boolean): any
 		-- Canvas shaped like the block it fills, so dots stay round: wide beside the number, taller under it.
 		state.bgW, state.bgH = 560, if tall then 400 else 180
+		state.bgAspect = (state.bgW / state.bgH) * 0.77
 		if kind == "none" then
 			return nil
 		end
@@ -1547,6 +1734,17 @@ function M.new(env: any)
 		})
 	end
 
+	local function screenWidgets(p: any, screen: string): { any }
+		local out = {}
+		for i = 1, Prefs.SLOTS[screen] do
+			local def = Widgets.byId[p[screen .. "W" .. i]]
+			if def then
+				table.insert(out, def)
+			end
+		end
+		return out
+	end
+
 	local function renderWidgets(s: any, screen: string, p: any, nowMs: number, still: boolean): { any }
 		local hour, minute = localParts(nowMs, s.offset)
 		local kit: any = {
@@ -1592,17 +1790,17 @@ function M.new(env: any)
 			return statusDot(p, busy, size or 6, false, still)
 		end
 		local out = {}
-		for i = 1, Prefs.SLOTS[screen] do
-			local def = Widgets.byId[p[screen .. "W" .. i]]
-			if def then
-				kit.key = screen .. ":" .. i .. ":" .. def.id
-				local ok, node = pcall(def.render, kit)
-				if ok and node then
-					table.insert(out, node)
-				elseif not ok then
-					print("[signal] widget " .. def.id .. ": " .. tostring(node))
-					table.insert(out, label("! " .. def.id, { color = "text-weak" }))
-				end
+		local defs = screenWidgets(p, screen)
+		for i = 1, #defs do
+			local def = defs[i]
+			kit.key = screen .. ":" .. i .. ":" .. def.id
+			kit.widget = def
+			local ok, node = pcall(def.render, kit)
+			if ok and node then
+				table.insert(out, node)
+			elseif not ok then
+				print("[signal] widget " .. def.id .. ": " .. tostring(node))
+				table.insert(out, label("! " .. def.id, { color = "text-weak" }))
 			end
 		end
 		return out
@@ -1612,91 +1810,111 @@ function M.new(env: any)
 	-- A faded OpenMono number with facts, 14-day bars and the session square, over a living
 	-- background, with the screen's widgets beside it (flank) or under it (stack).
 
-	local function hero(s: any, screen: string, p: any, view: any, nowMs: number): any
-		local still = p.respectReducedMotion and view ~= nil and view.reducedMotion == true
-		local busy = s.busy > 0
-		-- The big number is a choice: tokens (falls back to sessions until the server answers),
-		-- sessions, spend, or nothing at all so the widgets carry the hero alone.
-		local mode = if screen == "home" then p.homeCenter else p.draftCenter
-		if mode == "tokens" and s.today.tokens <= 0 then
-			mode = "sessions"
-		end
-		local bigText, bigLabel
-		if mode == "tokens" then
-			bigText, bigLabel = compact(s.today.tokens), t("signal.tokensToday")
-		elseif mode == "cost" then
-			bigText, bigLabel = money(s.today.cost), t("signal.costToday")
-		else
-			bigText, bigLabel = tostring(s.today.count), t("signal.sessionsTodayLower")
-		end
+	-- The hero's centre at two sizes: label, number, facts, 14-day bars and the session
+	-- square. `mini` uses the same structure at roughly half the type, so a change here shows
+	-- up in both the screen and its map.
+	local HERO_CENTER = {
+		factSize = 11,
+		factGap = 5,
+		sepGap = 8,
+		spacer = 8,
+		statusGap = 7,
+		statusTop = 8,
+		dot = 7,
+		minW = 280,
+		colGap = 4,
+		label = { tracking = 0.32 },
+		number = { size = 56, lineHeight = 64 },
+	}
 
+	local MINI_CENTER = {
+		factSize = 9,
+		factGap = 4,
+		sepGap = 6,
+		spacer = 4,
+		statusGap = 6,
+		statusTop = 4,
+		dot = 5,
+		minW = 220,
+		colGap = 2,
+		label = { size = 9, tracking = 0.3 },
+		number = { size = 32, lineHeight = 36 },
+	}
+
+	local function centerBlock(p: any, s: any, screen: string, sizes: any, still: boolean): any
+		local busy = s.busy > 0
+		local centerNow = centerValue(p, s, screen)
+		if centerNow.mode == "none" then
+			return nil
+		end
 		local facts = {}
 		local function fact(value: string, name: string)
 			if #facts > 0 and p.separators then
-				table.insert(facts, ui.text("/", { size = 11, mono = true, color = "text-faint", noWrap = true }))
+				table.insert(facts, ui.text("/", { size = sizes.factSize, mono = true, color = "text-faint", noWrap = true }))
 			end
-			table.insert(facts, ui.row({ gap = 5, align = "center" }, {
-				ui.text(value, { size = 11, weight = "medium", mono = true, tabular = true, color = INK, opacity = 0.75, noWrap = true }),
-				ui.text(name, { size = 11, mono = true, color = "text-muted", noWrap = true }),
+			table.insert(facts, ui.row({ gap = sizes.factGap, align = "center" }, {
+				ui.text(value, { size = sizes.factSize, weight = "medium", mono = true, tabular = true, color = INK, opacity = 0.75, noWrap = true }),
+				ui.text(name, { size = sizes.factSize, mono = true, color = "text-muted", noWrap = true }),
 			}))
 		end
-		if mode ~= "sessions" then
+		if centerNow.mode ~= "sessions" then
 			fact(tostring(s.today.count), t("signal.factSessions"))
 		end
 		if s.streak > 0 then
 			fact(tostring(s.streak) .. "d", t("signal.factStreak"))
 		end
-		if s.today.cost > 0 and mode ~= "cost" then
+		if s.today.cost > 0 and centerNow.mode ~= "cost" then
 			fact(money(s.today.cost), t("signal.factCost"))
 		end
-
-		local center = {
-			label(bigLabel, { tracking = 0.32 }),
-			ui.text(bigText, {
-				size = 56,
-				weight = "regular",
-				mono = true,
-				tabular = true,
-				color = INK,
-				opacity = 0.62,
-				noWrap = true,
-				lineHeight = 64,
-			}),
+		local numberProps: any = {
+			size = sizes.number.size,
+			weight = "regular",
+			mono = true,
+			tabular = true,
+			color = INK,
+			opacity = 0.62,
+			noWrap = true,
+			lineHeight = sizes.number.lineHeight,
+		}
+		local parts = {
+			label(centerNow.label, sizes.label),
+			ui.text(centerNow.text, numberProps),
 		}
 		if #facts > 0 then
-			table.insert(center, ui.row({ gap = if p.separators then 8 else 16, align = "center", justify = "center" }, facts))
+			table.insert(parts, ui.row({ gap = if p.separators then sizes.sepGap else sizes.sepGap * 2, align = "center", justify = "center" }, facts))
 		end
-		table.insert(center, ui.box({ h = 8 }))
-		table.insert(center, miniBars(s))
-		table.insert(center, ui.row({ gap = 7, align = "center", pt = 8 }, {
-			statusDot(p, busy, 7, true, still),
+		table.insert(parts, ui.box({ h = sizes.spacer }))
+		table.insert(parts, miniBars(s))
+		table.insert(parts, ui.row({ gap = sizes.statusGap, align = "center", pt = sizes.statusTop }, {
+			statusDot(p, busy, sizes.dot, true, still),
 			ui.text(if busy then t("signal.thinking", { count = s.busy }) else t("signal.quiet"), {
-				size = 11,
+				size = sizes.factSize,
 				mono = true,
 				color = if busy then "text-base" else "text-muted",
 				noWrap = true,
 			}),
 		}))
-		local centerCol = if mode == "none" then nil else ui.col({ minW = 280, align = "center", justify = "center", gap = 4 }, center)
+		return ui.col({ minW = sizes.minW, align = "center", justify = "center", gap = sizes.colGap }, parts)
+	end
+
+	local function hero(s: any, screen: string, p: any, view: any, nowMs: number): any
+		local still = p.respectReducedMotion and view ~= nil and view.reducedMotion == true
+		local busy = s.busy > 0
+		local centerCol = centerBlock(p, s, screen, HERO_CENTER, still)
 
 		state.depth = p.depth == true
+		state.glass = if isAurora(p) then glass() else nil
+		state.intensity = math.clamp((tonumber(p.motionIntensity) or 100) / 100, 0, 2)
 		local ws = renderWidgets(s, screen, p, nowMs, still)
-		local layout = if screen == "home" then p.homeLayout else p.draftLayout
-		-- Balanced rows of equal cells: 4 -> 2+2, 5 -> 3+2, 6 -> 3+3, so columns line up.
+		-- Flank only on New session: the Home block is ~686 px and two cards beside the number
+		-- need ~808, so they wrapped. Home always stacks.
+		local layout = if screen == "home" then "stack" else p.draftLayout
+		-- Balanced rows of equal cells, in the screen's column count (3 on Home, 4 on New session).
 		local function grid(list: { any }): any
-			local n = #list
 			local cols = if screen == "home" then 3 else 4
-			local rowsN = math.ceil(n / cols)
-			local i = 1
 			local rows = {}
-			for r = 1, rowsN do
-				local take = math.ceil((n - i + 1) / (rowsN - r + 1))
-				local row = {}
-				for _ = 1, take do
-					table.insert(row, list[i])
-					i += 1
-				end
-				table.insert(rows, ui.row({ align = "start", justify = "center", gap = if state.depth then PLATE_GAP else CELL_GAP, wrap = true }, row))
+			for _, chunk in balancedChunks(list, cols) do
+				table.insert(rows, ui.row({ align = "start", justify = "center", gap = if state.depth then PLATE_GAP else CELL_GAP, wrap = true }, chunk))
 			end
 			return ui.col({ w = "full", align = "center", gap = if state.depth then PLATE_GAP else ROW_GAP }, rows)
 		end
@@ -1726,6 +1944,18 @@ function M.new(env: any)
 		local body = {}
 		local kind = if screen == "home" then p.homeMotion else p.draftMotion
 		local tall = not (flank and #ws == 2)
+		if state.glass then
+			local id = wash(screen, state.intensity, still)
+			if id then
+				table.insert(body, ui.image({
+					image = id,
+					w = "full",
+					h = "full",
+					fit = "fill",
+					pin = { left = 0, top = 0, right = 0, bottom = 0 },
+				}))
+			end
+		end
 		local bg = background(screen, kind, p, busy, still, tall)
 		if bg then
 			table.insert(body, ui.image({
@@ -1828,26 +2058,171 @@ function M.new(env: any)
 	end
 
 	-- ── Settings preview ────────────────────────────────────────────────────────────────────
-	-- The same Home block or New session hero, live, inside a framed card at the top of the
-	-- settings page, so every change shows up without leaving settings.
+	-- A miniature map of the screen, not a second copy of it. Rendering the block itself made
+	-- the cards wrap inside the narrower settings page into an arrangement the app never shows
+	-- (two cards, a lonesome third, two more) and it took over the whole page. This keeps the
+	-- screen's real geometry — three columns on Home, four on New session, the flank beside the
+	-- number there — in flexible columns that hold at any window width, with the plates, the
+	-- rules and the living field following their own settings.
+
+	local MINI_GAP = 8
+	-- The real card is CELL_W plus the card padding (14 each side) = 216 on Home; the draft
+	-- block is wider and lays four, so its plates are proportionally smaller.
+	local MINI_CELL = 216
+	local MINI_CELL_DRAFT = 150
+	local MINI_TILE_H = 26
+
+	-- One plate per widget. Home grows its plates to share the frame (its real block keeps three
+	-- columns at every window size); New session fixes their width so the row wraps exactly where
+	-- the real flank row does.
+	local function miniTile(def: any, width: number, grow: boolean): any
+		local glassed = state.glass
+		local props: any = {
+			maxW = width,
+			h = MINI_TILE_H,
+			align = "center",
+			justify = "center",
+		}
+		if grow then
+			props.w = 0
+			props.grow = 1
+			props.shrink = true
+		else
+			props.w = width
+		end
+		if state.depth then
+			props.radius = 6
+			props.fill = if glassed then glassed.fill else "bg-base"
+			props.opacity = if glassed then 1 else 0.86
+			props.border = if glassed then glassed.edge else "border-weak"
+			props.shadow = "floating"
+		end
+		return ui.box(props, {
+			ui.row({ w = "full", gap = 5, align = "center", justify = "center" }, {
+				ui.icon(def.icon, { size = 10, color = "text-muted" }),
+				ui.text(t(def.title), {
+					size = 9,
+					mono = true,
+					color = "text-weak",
+					noWrap = true,
+					truncate = true,
+					shrink = true,
+					minW = 0,
+				}),
+			}),
+		})
+	end
+
+	local function miniGrid(defs: { any }, cols: number, width: number, grow: boolean): any
+		local rows = {}
+		for _, chunk in balancedChunks(defs, cols) do
+			local row = {}
+			for _, def in chunk do
+				table.insert(row, miniTile(def, width, grow))
+			end
+			local props: any = { w = "full", align = "center", justify = "center", gap = MINI_GAP, wrap = not grow }
+			table.insert(rows, ui.row(props, row))
+		end
+		return ui.col({ w = "full", align = "center", gap = MINI_GAP }, rows)
+	end
+
+	local function miniBody(p: any, s: any, nowMs: number, screen: string, still: boolean): any
+		local busy = s.busy > 0
+		local hour, minute = localParts(nowMs, s.offset)
+		local title = if p.titleText ~= "" or p.userName ~= "" then greeting(p, hour) else "SIGNAL"
+		local header = ui.row({ w = "full", gap = 8, align = "center" }, {
+			ui.box({ w = 6, h = 6, fill = INK }),
+			label(title, { color = INK, size = 9, weight = "bold", tracking = 0.14 }),
+			ui.spacer({ grow = 1 }),
+			ui.row({ gap = 5, align = "center" }, {
+				statusDot(p, busy, 5, true, still),
+				label(if busy then t("signal.running", { count = s.busy }) else t("signal.idle"), { size = 9 }),
+			}),
+			label(i18n:Date(nowMs, "monthDay") .. "  " .. string.format("%02d:%02d", hour, minute), { size = 9 }),
+		})
+		local defs = screenWidgets(p, screen)
+		local center = centerBlock(p, s, screen, MINI_CENTER, still)
+		local layout = if screen == "home" then "stack" else p.draftLayout
+		local cols = if screen == "home" then 3 else 4
+		local tileW = if screen == "home" then MINI_CELL else MINI_CELL_DRAFT
+		-- Home scales its grid; the New session block is wider than this frame, so its plates keep
+		-- their width and wrap (at 820 the real flank row wraps too).
+		local grow = screen == "home"
+		local stack = {}
+		if layout == "flank" and #defs >= 2 and center ~= nil then
+			table.insert(stack, ui.row({ w = "full", align = "center", justify = "center", gap = 14, wrap = not grow }, {
+				miniTile(defs[1], tileW, grow),
+				center,
+				miniTile(defs[2], tileW, grow),
+			}))
+			if #defs > 2 then
+				local rest = {}
+				for i = 3, #defs do
+					table.insert(rest, defs[i])
+				end
+				table.insert(stack, miniGrid(rest, cols, tileW, grow))
+			end
+		else
+			if center then
+				table.insert(stack, center)
+			end
+			if #defs > 0 then
+				table.insert(stack, miniGrid(defs, cols, tileW, grow))
+			end
+		end
+		local parts = { header }
+		if p.separators then
+			table.insert(parts, rule())
+		end
+		table.insert(parts, ui.col({ w = "full", align = "center", gap = 10 }, stack))
+		if p.separators then
+			table.insert(parts, rule())
+		end
+		return ui.col({ w = "full", align = "center", gap = 12 }, parts)
+	end
 
 	local function preview(p: any, view: any, screen: string): any
 		tick:Version()
 		changed:Version()
 		local s, nowMs = scanNow()
 		state.lastPreview = nowMs
-		local content
-		if screen == "home" then
-			content = if p.home then homeBody(p, view, s, nowMs) else nil
-		else
-			content = if p.newSession then hero(s, "draft", p, view, nowMs) else nil
-		end
-		if not content then
-			content = ui.box({ w = "full", py = 40, align = "center", justify = "center" }, {
+		local still = p.respectReducedMotion == true and view ~= nil and view.reducedMotion == true
+		state.depth = p.depth == true
+		state.glass = if isAurora(p) then glass() else nil
+		state.intensity = math.clamp((tonumber(p.motionIntensity) or 100) / 100, 0, 2)
+		local live = if screen == "home" then p.home else p.newSession
+		local kids = {}
+		if not live then
+			table.insert(kids, ui.box({ w = "full", py = 24, align = "center", justify = "center" }, {
 				label(t("preview.off")),
-			})
+			}))
+		else
+			local kind = if screen == "home" then p.homeMotion else p.draftMotion
+			if state.glass then
+				local id = wash("preview", state.intensity, still)
+				if id then
+					table.insert(kids, ui.image({
+						image = id,
+						w = "full",
+						h = "full",
+						fit = "fill",
+						pin = { left = 0, top = 0, right = 0, bottom = 0 },
+					}))
+				end
+			end
+			local field = background("preview", kind, p, s.busy > 0, still, false)
+			if field then
+				table.insert(kids, ui.image({
+					image = field,
+					w = "full",
+					h = "full",
+					fit = "fill",
+					pin = { left = 0, top = 0, right = 0, bottom = 0 },
+				}))
+			end
+			table.insert(kids, miniBody(p, s, nowMs, screen, still))
 		end
-		return ui.box({ w = "full", radius = 12, border = "border-weak", fill = "bg-base", clip = true, py = 8, px = 8 }, { content })
+		return ui.box({ w = "full", radius = 12, border = "border-weak", fill = "bg-base", clip = true, px = 16, py = 14 }, kids)
 	end
 
 	local function reset()

@@ -6,8 +6,14 @@
 
 - **Home block.** Recent activity and the rhythm of your sessions, drawn in the app's own type and colour tokens, above the session list.
 - **Usage at a glance.** What the model and the session cost, without opening a report.
+- **Two themes.** Ink, the monochrome e-ink look, or Aurora: a drifting colour wash under the
+  living field and glass cards the page shows through. Type, sizes and placement stay the same.
 - **A living field.** A dot-matrix animation under the New session composer that reacts to the pointer and settles when you type.
-- **Nothing else.** Two slots, no extra tabs, no dashboard: it is meant to be part of the shell.
+- **A live preview.** Settings › Signal maps the real screen — three columns on Home, four on
+  New session, the flank beside the number there — in a fraction of the height. It follows the
+  theme, Depth, Separators and Background as you change them, and the Style rows sit right under
+  it.
+- **Nothing else.** Two screen slots, no extra tabs, no dashboard: it is meant to be part of the shell.
 
 ## Install
 
