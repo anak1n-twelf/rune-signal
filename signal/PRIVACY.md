@@ -1,0 +1,47 @@
+# Privacy
+
+Signal is a display. It reads what the OpenCode Rune app already has and shows it in two screen slots; it keeps no
+copy of its own.
+
+## What it reads
+
+- **Sessions.** Once a second, and again whenever `Sessions.Changed` fires, Signal lists the root sessions of every
+  connected server and reads their title, directory, update time, busy flag, status, cost, provider and model id, and
+  the `usage` of their last step. From that it draws the recent-activity list, the session counts, the 12-week heatmap,
+  the weekday rhythm, the hourly histogram, the projects and models in use, the context of the latest session and the
+  streak. Session titles and the folder names taken from session directories are rendered on screen.
+- **Models.** `Models.Get(provider, model)` gives the name shown for a model and its context limit.
+- **The local server.** Through the host's `Server` service, Signal sends one kind of request to the OpenCode server
+  running on your own machine for the profile you have open:
+  `GET /api/experimental/session/stats?from=<ms>&to=<ms>&tools=none`. That is the same per-day usage endpoint the app's
+  own usage views use. It is asked for the last 14 days; today is asked again every 15 s while a Signal screen is
+  visible or right after a session stops thinking, and every 120 s otherwise. Only the token and cost totals in the
+  response are used.
+- **The host.** Theme colours, the clock and UTC offset, and whether reduced motion is on.
+
+Nothing else is read: no prompt text, no message bodies, no tool output, no files.
+
+## What it stores
+
+Signal's settings live in the plugin Store named `prefs`, declared in `signal/plugin.toml`. Rune owns that store and
+its location; Signal only writes the settings object into it and never names or opens a path. The object holds your
+choices, not your data:
+
+- whether Home and New session are shown;
+- the greeting name and title text you type, cut to 40 and 80 bytes;
+- the background style, background colour or hex, and its intensity;
+- the big-number mode, the widget picked for each slot, and the New session layout;
+- the theme, Depth and Separators;
+- the status colour or hex, and how many seconds it takes to fade;
+- whether reduced motion is respected.
+
+`prefs.js` re-validates that object on every read: unknown values fall back to a default, numbers are clamped, and a
+hex colour must be six hex digits.
+
+## What it does not do
+
+Signal makes no request to the internet and no request to a model provider. It sends no sessions, titles, paths,
+settings or telemetry anywhere, and it opens no files: the only bytes it produces are pixels in GPU surfaces the app
+owns. It does not add anything to a session transcript, so there is nothing of Signal's to delete there.
+
+Everything Signal shows is already visible in the app, and is only as private as that app's own screens.

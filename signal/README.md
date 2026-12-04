@@ -1,0 +1,218 @@
+<div align="center">
+
+# Signal for OpenCode Rune
+
+**A minimal Home and a living New session for OpenCode Rune: your activity, rhythm and usage at a glance, drawn in the app's own type and colour.**
+
+[![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
+[![OpenCode Rune](https://img.shields.io/badge/OpenCode%20Rune-1.13%2B-6f42c1)](https://github.com/anomalyco/opencode-rune)
+[![Platform](https://img.shields.io/badge/platform-Windows-2ea44f)](#compatibility)
+
+[Feature tour](#feature-tour) · [Install](#installation) · [Using Signal](#using-signal) · [What Signal reads](#what-signal-reads) · [Privacy](#privacy) · [Development](#development) · [Español](README.es.md)
+
+</div>
+
+![Signal](docs/images/hero.jpg)
+
+Signal puts two things in the shell and stops there: a block above the session list on Home, and a living
+dot-matrix field under the composer of a new session. It reads the sessions and models the app already has and
+draws them with the app's own type and colour tokens, so it looks like part of the app rather than a panel
+bolted onto it.
+
+- **Two screen slots.** `home.main` and `new-session.composer.after`; no extra tab, no dashboard.
+- **No new data.** Every number is a session or a model the app already knows.
+- **Official APIs only** (contract `1.15`): Sessions, Models, `Images.CreateSurface` and the plugin Store.
+- **No network.** Preferences live in Rune's plugin store; nothing is sent anywhere.
+
+## Feature tour
+
+### A Home at a glance
+
+![The Home block](docs/images/home.png)
+
+One block above the session list: an ink square, the greeting (or `SIGNAL`), the session count on the right,
+and the date and time. Under it, the hero shows one faded number — today's tokens, today's sessions or today's
+spend — with the others as short facts next to the streak, 14 days of hairline bars with today solid, and the
+session square that glows while sessions think. The last session closes the block with how long ago it ran.
+
+### A living field on New session
+
+![New session](docs/images/new-session.png)
+
+Under the composer, the same hero with its own centre, its own widgets and its own background. The field is a
+plugin surface redrawn every animation tick: `aurora` mist, `swarm` dots on a curl flow, `contours`,
+`halftone`, `dither`, `ripple`, `constellation`, `rain`, `lattice`, `scan`, `orbits`, `trails`, `synapse`,
+`plexus`, `globe`, or `None`. It moves faster and brighter while sessions think, and freezes when the system
+asks for reduced motion.
+
+### Settings › Signal, with a live preview
+
+![Settings › Signal](docs/images/settings.png)
+
+The page is native Settings. The preview is a miniature map of the real screen — three columns on Home, four
+on New session, the flank beside the number there — and it follows the theme, Depth, Separators and the
+background as you change them. The Style rows sit directly under it.
+
+### Twenty widgets, six slots
+
+![Widgets](docs/images/widgets.png)
+
+Home has six slots and New session four. The picker offers twenty widgets — models, week, active days, spend,
+activity grid, hour rhythm, tokens, streak, clock, recent sessions, context window, live pulse, session
+states, weekday, projects, today's timeline, month calendar, pace, model bars and spend bars — and `None`
+leaves a slot empty. Every card uses the same anatomy and the same width, so a mixed grid reads as one calm
+surface.
+
+### Two themes over one layout
+
+![Themes](docs/images/themes.png)
+
+`Ink` is the monochrome e-ink look. `Aurora` puts a drifting colour wash under the living field and glass in
+the cards the page shows through. Type, sizes and placement are the same in both, so switching themes never
+moves a widget.
+
+## Installation
+
+**Requirements**
+
+- **OpenCode Rune 1.13 or newer.** Signal uses official APIs only (contract `1.15`).
+- **Windows.** The release asset targets Rune on Windows.
+
+**Install**
+
+1. Copy the `signal` folder into your Rune plugins folder: `%APPDATA%\rune-opencode\plugins\signal`.
+2. Restart Rune.
+3. Open **Settings › Extensions › Plugins** and enable **Signal**.
+4. Open **Settings › Signal** to set the name, the centre number, the widgets and the background.
+
+## Install with an agent
+
+Copy this prompt into OpenCode (or any agent with shell access) on the Windows machine. GitHub adds a copy
+button to the block.
+
+```text
+Install the Signal plugin for OpenCode Rune on this Windows machine.
+
+Source: https://github.com/anak1n-twelf/rune-signal (latest release)
+Target: %APPDATA%\rune-opencode\plugins\signal
+
+1. Read the latest release with the GitHub API. Pick the asset named signal-*.zip and download it to a temp folder.
+2. Check that the zip contains signal/plugin.toml, signal/init.js and signal/init.luau, and read the version from
+   plugin.toml.
+3. If the target exists and is a junction or reparse point, stop and tell me: that is a development checkout and I
+   should update it with git pull instead. Do not replace it.
+4. If the target exists as a normal folder, copy it to %APPDATA%\rune-opencode\plugin-backups\signal-<timestamp>
+   first.
+5. Replace the target with the signal/ folder from the zip.
+6. Do not touch %USERPROFILE%\.config\opencode. Do not start, restart or reconfigure Rune.
+7. Report the installed version and tell me to reload: Settings > Extensions > Plugins > Signal > Reload (or restart
+   Rune).
+
+If anything fails, stop and show me the error. Do not delete anything outside the target and the backup folder.
+```
+
+The agent needs PowerShell and network access; no admin rights. It does not touch your sessions.
+
+## Updating
+
+Rune updates **the app**, not its plugins. A plugin is a folder the host reads at startup, so a new Signal
+release means replacing that folder:
+
+1. Check the latest [release](https://github.com/anak1n-twelf/rune-signal/releases).
+2. Replace the `signal` folder with the `signal` folder from the new `signal-<version>.zip`.
+3. Reload: **Settings › Extensions › Plugins › Signal › Reload**, or restart Rune.
+
+Signal keeps its settings in Rune's plugin store, so the folder ships no state file; keeping a copy of the old
+folder is still a good idea.
+
+Or run the updater from a checkout:
+
+```powershell
+powershell -ExecutionPolicy Bypass -File dev/update.ps1 -Check
+powershell -ExecutionPolicy Bypass -File dev/update.ps1
+```
+
+It downloads the latest release asset, backs up the installed folder, replaces `plugins\signal` and prints the
+reload step.
+
+## Using Signal
+
+- **Home** shows the block above the session list; **New session** shows the field under the composer. Each is
+  one switch in Settings › Signal, and the **Toggle Signal** command flips both.
+- **The centre number** on each screen is tokens, sessions, spend, or nothing so the widgets carry the hero
+  alone. New session can put its widgets beside the number (the flank) or under it, and Home always stacks
+  them.
+- **The session square** glows in the status colour while sessions think, then fades to grey after the number
+  of seconds you set.
+- **Depth** lifts each card onto a soft plate and fades the living field at its edges; **Separators** draws
+  hairlines around the hero and slashes between facts.
+- **Reset to defaults** at the bottom of the page restores every setting; **Signal settings** in the command
+  palette opens the page directly.
+
+## What Signal reads
+
+| Piece | Where it comes from |
+| --- | --- |
+| Home block | `Sessions.List`, `Models.Get`, and the system clock and UTC offset |
+| Living field | `Images.CreateSurface` and `UpdateRgba`, coloured from the theme's tokens |
+| Tokens and spend | the server's per-day session stats, cached for 14 days |
+| Preferences | the plugin store `prefs`, validated by `prefs.js` |
+| Settings preview | the same render path as the real block, at a fraction of the size |
+
+- Tokens are everything the provider processed (input, output, reasoning and cache). A session's own usage is
+  the context at its last step, so Signal never sums that.
+- The Home block rescans once a second at most; the field ticks 30 times a second while a screen is visible,
+  once a second under reduced motion.
+
+## Compatibility
+
+- **Contract `1.15`.** Requires OpenCode Rune 1.13 or newer.
+- **Both plugin runtimes from one folder.** `plugin.toml` has no `entry` key on purpose. The folder ships
+  `init.js` and its `.js` modules for the JavaScript runtime that Rune dev-1391 and later load, next to
+  `init.luau` and its `.luau` modules for 1.13 builds. Each build picks its own entry and ignores the other
+  language's files.
+- **The JavaScript tree is the one that runs in the app.** The Luau tree mirrors the same edits for older
+  builds. Locales are shared.
+- **Windows.** The release asset targets Rune on Windows.
+- Signal uses official slots only; there are no custom overlays, no extra tabs and no second dashboard.
+
+## Privacy
+
+Everything stays on this machine. Signal reads the sessions and models the app already has, stores its
+preferences in Rune's plugin store, and sends nothing anywhere. Full detail: [PRIVACY.md](PRIVACY.md).
+
+## Development
+
+| Path | What it is |
+| --- | --- |
+| `plugin.toml` | Manifest: id `signal`, contract `1.15`, store `prefs`; no `entry` key |
+| `init.js` / `init.luau` | Window half: preferences, the animation driver, the two slots, the settings page and the two commands |
+| `signal.js` / `signal.luau` | The Home block and the New session screen: scan, hero, centre number, living backgrounds |
+| `settings.js` / `settings.luau` | Settings › Signal page and its live preview |
+| `widgets.js` / `widgets.luau` | The twenty widget blocks; each one is a `define({ ... })` with an id, an icon and a render |
+| `prefs.js` / `prefs.luau` | Defaults, validation, colour names and motion list |
+| `utf8.js` | JavaScript only: byte lengths and cuts (Psychoscript has no `Buffer`) |
+| `locales/` | English and Spanish strings; add every new key to both files |
+| `docs/images/` | The screenshots in this README |
+
+The plugin has no build step. Edit the JavaScript (and the matching Luau module when the fix also applies to
+older builds), reload the plugin in **Settings › Extensions › Plugins**, and look at the app. For a change
+that touches loading, run the isolated checker from the repository root:
+
+```powershell
+powershell -ExecutionPolicy Bypass -File dev/check.ps1
+```
+
+On any POSIX shell, `sh dev/check.sh` checks the manifest and both source trees without launching Rune. There
+are no automated UI tests: load the plugin and look at the screens. Keep changes small and add every
+user-facing string to both locales.
+
+## Contributing
+
+Issues and pull requests are welcome. See
+[CONTRIBUTING.md](https://github.com/anak1n-twelf/rune-signal/blob/main/CONTRIBUTING.md).
+
+## License
+
+MIT. See [`LICENSE`](LICENSE). Security reports:
+[SECURITY.md](https://github.com/anak1n-twelf/rune-signal/blob/main/SECURITY.md).

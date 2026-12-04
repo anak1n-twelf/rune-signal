@@ -1,4 +1,4 @@
-#:schema ./plugin.schema.json
+#:schema ../plugin.schema.json
 id = "signal"
 name = "Signal"
 version = "0.2.1"
