@@ -1,6 +1,7 @@
 # Signal for OpenCode Rune
 
 **A minimal Home.** Signal adds a quiet block above the session list with your activity, rhythm and usage at a glance, and a living dot-matrix field under the composer of a new session.
+<img width="2021" height="1368" alt="image" src="https://github.com/user-attachments/assets/ffa1b8e2-030f-4190-a891-c75436589957" />
 
 ## What it does
 
