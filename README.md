@@ -12,6 +12,7 @@
 [Feature tour](#feature-tour) · [Install](#install) · [Install with an agent](#install-with-an-agent) · [Updating](#updating) · [Repository](#repository-layout) · [Docs](#project-docs) · [Español](signal/README.es.md)
 
 </div>
+<img width="1977" height="1373" alt="image" src="https://github.com/user-attachments/assets/4031c083-3fe8-42dd-9db5-fcfd9e33d063" />
 
 ![Signal](signal/docs/images/hero.jpg)
 
