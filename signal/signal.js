@@ -138,6 +138,17 @@ function newSignal(env) {
 	const t = env.t;
 	const tick = env.tick;
 	const changed = env.changed;
+	const layoutService = env.layout;
+
+	// Rune gives a plugin no window size, only Layout:Narrow (the phone-width layout). Narrow windows
+	// get a two-column grid and no flank, so the cards never pile up in a wrapped row.
+	function narrowWindow() {
+		try {
+			return layoutService != null && layoutService.Narrow() === true;
+		} catch (_e) {
+			return false;
+		}
+	}
 
 	const state = { cache: null, fieldId: null, fieldBuf: null, lastDraft: 0, lastHome: 0 };
 
@@ -1034,13 +1045,13 @@ function newSignal(env) {
 	// line. Equal widths and heights are what make a mixed grid read as one calm surface.
 
 	const CELL_W = 188;
-	const BODY_H = 112;
-	const CELL_GAP = 28;
-	const ROW_GAP = 30;
+	const BODY_H = 96;
+	const CELL_GAP = 20;
+	const ROW_GAP = 20;
 	// Depth: each card sits on a soft raised plate above the living field.
 	const PLATE_PX = 14;
-	const PLATE_PY = 16;
-	const PLATE_GAP = 14;
+	const PLATE_PY = 12;
+	const PLATE_GAP = 10;
 	const PLATE_RADIUS = 14;
 
 	function card(c) {
@@ -1061,7 +1072,7 @@ function newSignal(env) {
 		}
 		// Everything centred in its cell: narrow bodies (a dial, the month) keep the same
 		// margins to their neighbours as wide ones, so no card looks set apart.
-		const content = ui.col({ w: CELL_W, gap: 12, align: "center" }, [
+		const content = ui.col({ w: CELL_W, gap: 10, align: "center" }, [
 			iconLabel(c.icon || "status", c.title || ""),
 			ui.col(
 				{
@@ -1072,7 +1083,7 @@ function newSignal(env) {
 				},
 				[c.body],
 			),
-			ui.row({ w: "full", h: 14, justify: "center" }, foot),
+			ui.row({ w: "full", h: 12, justify: "center" }, foot),
 		]);
 		if (!state.depth) {
 			return content;
@@ -1169,8 +1180,12 @@ function newSignal(env) {
 
 	const AURORA = [parseHex("#A78BFA"), parseHex("#22D3EE"), parseHex("#2DD4BF")];
 
-	function isAurora(p) {
-		return p.theme === "aurora";
+	// `lava` is aurora's sibling: the same glass cards, with warm wax blobs that rise, sink and
+	// merge under the field instead of the cool washes.
+	const LAVA = [parseHex("#FF6A1A"), parseHex("#FF2E63"), parseHex("#FFB020"), parseHex("#FF4D2E"), parseHex("#E0307A")];
+
+	function hasGlass(p) {
+		return p.theme === "aurora" || p.theme === "lava";
 	}
 
 	// The glass a card sits on: the theme's surface, mostly opaque, with a hairline edge.
@@ -1375,6 +1390,79 @@ function newSignal(env) {
 			}
 		}
 		images.UpdateRgba(s.id, buf, WASH_W, WASH_H);
+		return s.id;
+	}
+
+	// Lava lamp: metaballs. Each blob climbs and sinks on its own slow beat with a little sway;
+	// where their fields add past a threshold the wax is solid, with a soft glow around it, so
+	// two blobs that pass each other melt together and pull apart. Same 96 x 64 gradient surface
+	// and edge fade as the wash.
+	const LAVA_BLOBS = [
+		{ x: 0.14, r: 0.12, rate: 0.16, phase: 0.0, sway: 0.05 },
+		{ x: 0.32, r: 0.09, rate: 0.23, phase: 2.2, sway: 0.04 },
+		{ x: 0.5, r: 0.14, rate: 0.12, phase: 4.1, sway: 0.06 },
+		{ x: 0.68, r: 0.1, rate: 0.2, phase: 1.3, sway: 0.05 },
+		{ x: 0.86, r: 0.12, rate: 0.15, phase: 3.4, sway: 0.04 },
+	];
+
+	function lava(key, strength, still, aspect) {
+		const LAVA_W = 96;
+		const LAVA_H = 64;
+		const s = surface("lava:" + key, LAVA_W, LAVA_H);
+		if (!s) {
+			return null;
+		}
+		const time = still ? 3.1 : osClock() * 0.45;
+		const maxA = (theme.IsDark() ? 120 : 64) * strength;
+		const buf = s.buf;
+		const n = LAVA_BLOBS.length;
+		const bx = [];
+		const by = [];
+		const r2 = [];
+		for (let i = 0; i < n; i++) {
+			const b = LAVA_BLOBS[i];
+			bx[i] = b.x + b.sway * Math.sin(time * 0.3 + b.phase * 1.7);
+			// Lingers at the top and bottom like warm wax: a sine pushed toward its ends.
+			const t = Math.sin(time * b.rate + b.phase);
+			by[i] = 0.5 - 0.44 * Math.sign(t) * Math.pow(Math.abs(t), 0.7);
+			// A short strip (New session) would shrink them to dots: half again as big there.
+			const r = aspect > 2 ? b.r * 1.5 : b.r;
+			r2[i] = r * r;
+		}
+		for (let y = 0; y <= LAVA_H - 1; y++) {
+			const v = (y + 0.5) / LAVA_H;
+			for (let x = 0; x <= LAVA_W - 1; x++) {
+				const u = (x + 0.5) / LAVA_W;
+				let r = 0;
+				let g = 0;
+				let b = 0;
+				let f = 0;
+				for (let i = 0; i < n; i++) {
+					// The surface is stretched over the block: scale x by its aspect to keep blobs round.
+					const dx = (u - bx[i]) * aspect;
+					const dy = v - by[i];
+					const k = r2[i] / (dx * dx + dy * dy + 0.0004);
+					r += LAVA[i][0] * k;
+					g += LAVA[i][1] * k;
+					b += LAVA[i][2] * k;
+					f += k;
+				}
+				const solid = clamp((f - 0.75) / 0.35, 0, 1);
+				const body = solid * solid * (3 - 2 * solid);
+				const glow = Math.min(f, 1) * 0.28;
+				const alpha = clamp((body * 0.85 + glow) * maxA * washFade(u, v), 0, 255);
+				if (alpha < 1) {
+					writeu32(buf, (y * LAVA_W + x) * 4, 0);
+				} else {
+					writeu32(
+						buf,
+						(y * LAVA_W + x) * 4,
+						Math.floor(r / f) + Math.floor(g / f) * 256 + Math.floor(b / f) * 65536 + Math.floor(alpha) * 16777216,
+					);
+				}
+			}
+		}
+		images.UpdateRgba(s.id, buf, LAVA_W, LAVA_H);
 		return s.id;
 	}
 
@@ -2298,6 +2386,15 @@ function newSignal(env) {
 		return out;
 	}
 
+	// "One row" on New session keeps the cards that fit beside or under the number in a single
+	// row and drops the rest, so a short window never cuts a second row.
+	function firstRow(p, screen, list, flank, cols) {
+		if (screen !== "draft" || p.draftRows !== "one") {
+			return list;
+		}
+		return list.slice(0, flank ? 2 : cols);
+	}
+
 	function screenWidgets(p, screen) {
 		const out = [];
 		for (let i = 1; i <= Prefs.SLOTS[screen]; i++) {
@@ -2330,7 +2427,7 @@ function newSignal(env) {
 		minW: 280,
 		colGap: 4,
 		label: { tracking: 0.32 },
-		number: { size: 56, lineHeight: 64 },
+		number: { size: 44, lineHeight: 50 },
 	};
 
 	const MINI_CENTER = {
@@ -2344,7 +2441,7 @@ function newSignal(env) {
 		minW: 220,
 		colGap: 2,
 		label: { size: 9, tracking: 0.3 },
-		number: { size: 32, lineHeight: 36 },
+		number: { size: 25, lineHeight: 28 },
 	};
 
 	function centerBlock(p, s, screen, sizes, still) {
@@ -2406,26 +2503,33 @@ function newSignal(env) {
 		const centerCol = centerBlock(p, s, screen, HERO_CENTER, still);
 
 		state.depth = p.depth === true;
-		state.glass = isAurora(p) ? glass() : null;
+		state.glass = hasGlass(p) ? glass() : null;
 		state.intensity = clamp((tonumber(p.motionIntensity) ?? 100) / 100, 0, 2);
-		const ws = renderWidgets(s, screen, p, nowMs, still);
+		let ws = renderWidgets(s, screen, p, nowMs, still);
 		// Flank only on New session: the Home block is ~686 px and two cards beside the number
 		// need ~808, so they wrapped. Home always stacks.
-		const layout = screen === "home" ? "stack" : p.draftLayout;
-		// Balanced rows of equal cells, in the screen's column count (3 on Home, 4 on New session).
+		const narrow = narrowWindow();
+		const layout = screen === "home" || narrow ? "stack" : p.draftLayout;
+		// Balanced rows of equal cells, in the screen's column count (3 on Home, 4 on New session,
+		// 2 in a narrow window).
 		function grid(list) {
-			const cols = screen === "home" ? 3 : 4;
+			const cols = narrow ? 2 : screen === "home" ? 3 : 4;
+			// New session rows never wrap: a wrapped row piled its cards one per line. A row wider
+			// than the window scrolls sideways instead (Home keeps wrapping inside its fixed block).
 			const rows = balancedChunks(list, cols).map((row) =>
-				ui.row({ align: "start", justify: "center", gap: state.depth ? PLATE_GAP : CELL_GAP, wrap: true }, row),
+				ui.row({ align: "start", justify: "center", gap: state.depth ? PLATE_GAP : CELL_GAP, wrap: screen === "home" }, row),
 			);
 			return ui.col({ w: "full", align: "center", gap: state.depth ? PLATE_GAP : ROW_GAP }, rows);
 		}
 
 		const flank = layout === "flank" && ws.length >= 2 && centerCol !== null;
+		ws = firstRow(p, screen, ws, flank, narrow ? 2 : 4);
 		const stack = [];
 		if (flank) {
 			// Mirrored: one card each side of the number; any others in a balanced row beneath.
-			stack.push(ui.row({ w: "full", align: "center", justify: "center", gap: 48, wrap: true }, [ws[0], centerCol, ws[1]]));
+			// Mirrored: one card each side of the number; any others in a balanced row beneath. The
+			// row does not wrap (a wrapped flank stacked its cards one per line).
+			stack.push(ui.row({ align: "center", justify: "center", gap: 32 }, [ws[0], centerCol, ws[1]]));
 			const rest = ws.slice(2);
 			if (rest.length > 0) {
 				stack.push(grid(rest));
@@ -2438,13 +2542,16 @@ function newSignal(env) {
 				stack.push(grid(ws));
 			}
 		}
-		const inner = ui.col({ w: "full", align: "center", gap: 34, py: 26 }, stack);
+		const inner =
+			screen === "home"
+				? ui.col({ w: "full", align: "center", gap: 18, py: 12 }, stack)
+				: ui.box({ w: "full", scrollX: true }, [ui.col({ w: "full", align: "center", gap: 18, py: 12 }, stack)]);
 
 		const body = [];
 		const kind = screen === "home" ? p.homeMotion : p.draftMotion;
 		const tall = !(flank && ws.length === 2);
 		if (state.glass) {
-			const id = wash(screen, state.intensity, still);
+			const id = p.theme === "lava" ? lava(screen, state.intensity, still, (560 / (tall ? 400 : 180)) * 0.77) : wash(screen, state.intensity, still);
 			if (id) {
 				body.push(ui.image({ image: id, w: "full", h: "full", fit: "fill", pin: { left: 0, top: 0, right: 0, bottom: 0 } }));
 			}
@@ -2547,7 +2654,12 @@ function newSignal(env) {
 		tick.Version();
 		const [s, nowMs] = scanNow();
 		state.lastDraft = nowMs;
-		return ui.box({ w: "full", mt: 18, px: 6 }, [hero(s, "draft", p, view, nowMs)]);
+		// A tall block in the flow pushed the composer down and off a short window. Pinned, the
+		// block leaves the flow: the composer keeps the place it has without Signal and the block
+		// hangs below it. Any height left in the flow also pushes the composer down, so none is.
+		return ui.box({ w: "full", h: 0 }, [
+			ui.box({ pin: { left: 0, right: 0, top: 18 }, px: 6 }, [hero(s, "draft", p, view, nowMs)]),
+		]);
 	}
 
 	// ── Settings preview ────────────────────────────────────────────────────────────────────
@@ -2628,10 +2740,11 @@ function newSignal(env) {
 			]),
 			label(i18n.Date(nowMs, "monthDay") + "  " + pad2(hour) + ":" + pad2(minute), { size: 9 }),
 		]);
-		const defs = screenWidgets(p, screen);
 		const center = centerBlock(p, s, screen, MINI_CENTER, still);
 		const layout = screen === "home" ? "stack" : p.draftLayout;
 		const cols = screen === "home" ? 3 : 4;
+		const all = screenWidgets(p, screen);
+		const defs = firstRow(p, screen, all, layout === "flank" && all.length >= 2 && center !== null, cols);
 		const tileW = screen === "home" ? MINI_CELL : MINI_CELL_DRAFT;
 		// Home scales its grid; the New session block is wider than this frame, so its plates keep
 		// their width and wrap (at 820 the real flank row wraps too).
@@ -2674,7 +2787,7 @@ function newSignal(env) {
 		state.lastPreview = nowMs;
 		const still = p.respectReducedMotion === true && view != null && view.reducedMotion === true;
 		state.depth = p.depth === true;
-		state.glass = isAurora(p) ? glass() : null;
+		state.glass = hasGlass(p) ? glass() : null;
 		state.intensity = clamp((tonumber(p.motionIntensity) ?? 100) / 100, 0, 2);
 		const live = screen === "home" ? p.home : p.newSession;
 		const kids = [];
@@ -2683,7 +2796,7 @@ function newSignal(env) {
 		} else {
 			const kind = screen === "home" ? p.homeMotion : p.draftMotion;
 			if (state.glass) {
-				const washId = wash("preview", state.intensity, still);
+				const washId = p.theme === "lava" ? lava("preview", state.intensity, still, 2.2) : wash("preview", state.intensity, still);
 				if (washId) {
 					kids.push(ui.image({ image: washId, w: "full", h: "full", fit: "fill", pin: { left: 0, top: 0, right: 0, bottom: 0 } }));
 				}

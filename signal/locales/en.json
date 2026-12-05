@@ -78,6 +78,10 @@
   "row.layout.description": "Widgets beside the number, or in a row under it.",
   "layout.flank": "Beside the number",
   "layout.stack": "Under the number",
+  "row.rows": "Rows",
+  "row.rows.description": "Only the first row keeps a short window from cutting the cards off.",
+  "rows.all": "All",
+  "rows.one": "First row only",
   "row.widget": "Widget {{n}}",
   "widget.none": "None",
   "widget.models": "Models ring",
@@ -193,9 +197,10 @@
   "widget.status.caption": "{{count}} sessions in all",
   "widget.modelbars.caption": "{{count}} sessions · 7d",
   "row.theme": "Theme",
-  "row.theme.description": "Ink is the e-ink look. Aurora puts colour under the field and glass in the cards.",
+  "row.theme.description": "Ink is the e-ink look. Aurora puts colour under the field and glass in the cards; Lava lamp swaps the colour for warm blobs that rise, sink and merge.",
   "theme.ink": "Ink",
   "theme.aurora": "Aurora",
+  "theme.lava": "Lava lamp",
   "row.depth": "Depth",
   "row.depth.description": "Widgets float on soft plates and the background fades at its edges."
 }

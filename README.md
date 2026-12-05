@@ -48,6 +48,10 @@ plugin surface redrawn every animation tick: `aurora` mist, `swarm` dots on a cu
 `plexus`, `globe`, or `None`. It moves faster and brighter while sessions think, and freezes when the system
 asks for reduced motion.
 
+The block hangs below the composer without taking room in the screen's layout, so it never pushes the
+composer down: on a short window its bottom is cut, never the composer. Its rows do not wrap, and a narrow
+window puts the number on top with the cards in two columns. **Rows › First row only** keeps a single row.
+
 ### Twenty-two widgets, six slots
 
 ![Widgets](signal/docs/images/widgets.png)
@@ -57,13 +61,14 @@ activity grid, hour rhythm, tokens, streak, clock, recent sessions, context wind
 states, weekday, projects, today's timeline, month calendar, pace, model bars, spend bars, Go limits and the 5-hour history — and `None` leaves a slot empty. Every card shares one anatomy and one width, so a mixed grid reads as
 one calm surface.
 
-### Two themes over one layout
+### Three themes over one layout
 
 ![Themes](signal/docs/images/themes.png)
 
 `Ink` is the monochrome e-ink look. `Aurora` puts a drifting colour wash under the living field and glass in
-the cards the page shows through. Type, sizes and placement are the same in both, so switching themes never
-moves a widget.
+the cards the page shows through. `Lava lamp` keeps the glass and swaps the wash for warm wax blobs that rise,
+sink and melt together. Type, sizes and placement are the same in all three, so switching themes never moves
+a widget.
 
 ### Settings › Signal, with a live preview
 
@@ -142,7 +147,7 @@ reload step.
 | `signal/utf8.js` | JavaScript only: byte lengths and cuts for the name and headline budgets |
 | `signal/locales/` | English and Spanish strings; every key goes in both files |
 | `signal/docs/images/` | The screenshots used in this README |
-| `signal/CHANGELOG.md` | 0.3.0, 0.2.1, 0.2.0 and 0.1.0 |
+| `signal/CHANGELOG.md` | Every release, from 0.1.0 to 0.4.0 |
 | `plugin.schema.json` | Schema for `plugin.toml` (editor hint) |
 | `dev/check.ps1` · `dev/check.sh` | Load the plugin in an isolated Rune instance; dependency-free POSIX checks |
 | `dev/update.ps1` | Downloads the latest release, backs up and replaces the installed plugin |
@@ -153,7 +158,8 @@ reload step.
 - [Security](SECURITY.md) — how to report a vulnerability.
 - [Contributing](CONTRIBUTING.md) — locales, the two trees and the test plan.
 - [Code of conduct](CODE_OF_CONDUCT.md).
-- [Changelog](signal/CHANGELOG.md) — 0.3.1, the 5-hour history widget; 0.3.0, the Go limits widgets; 0.2.1, the perf pass on
+- [Changelog](signal/CHANGELOG.md) — 0.4.0, New session never pushes the composer down, the Rows setting and the
+  Lava lamp theme; 0.3.1, the 5-hour history widget; 0.3.0, the Go limits widgets; 0.2.1, the perf pass on
   the living field; 0.2.0, the settings preview and the themes; 0.1.0, the first release.
 
 ## Development

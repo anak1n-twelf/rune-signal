@@ -230,6 +230,7 @@ function render(view, env) {
 		draftRows.push(selectRow(view, env, "draftCenter", Prefs.CENTERS, "center", env.t("row.center"), env.t("row.center.description")));
 		draftRows.push(selectRow(view, env, "draftMotion", Prefs.MOTIONS, "motion", env.t("row.motion"), env.t("row.motion.description")));
 		draftRows.push(selectRow(view, env, "draftLayout", Prefs.LAYOUTS, "layout", env.t("row.layout"), env.t("row.layout.description")));
+		draftRows.push(selectRow(view, env, "draftRows", Prefs.ROWS, "rows", env.t("row.rows"), env.t("row.rows.description")));
 		widgetRows(view, env, draftRows, "draft");
 	}
 	const styleRows = [

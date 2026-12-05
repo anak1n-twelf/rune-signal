@@ -46,6 +46,11 @@ remolinos, `contours`, `halftone`, `dither`, `ripple`, `constellation`, `rain`, 
 `trails`, `synapse`, `plexus`, `globe`, o `None`. Se mueve más rápido y más brillante mientras las sesiones
 piensan, y se congela cuando el sistema pide menos movimiento.
 
+El bloque cuelga bajo el composer sin ocupar sitio en el diseño de la pantalla, así que nunca empuja el
+composer hacia abajo: en una ventana baja se corta su parte inferior, nunca el composer. Sus filas no se
+parten, y una ventana estrecha pone la cifra arriba con las tarjetas en dos columnas. **Rows › First row only**
+deja una sola fila.
+
 ### Settings › Signal, con vista previa en vivo
 
 ![Settings › Signal](docs/images/settings.png)
@@ -64,13 +69,14 @@ pulso en vivo, estados de sesión, día de la semana, proyectos, línea de hoy, 
 barras de modelos, barras de gasto, límites de Go e historial de 5 h — y `None` deja un slot vacío. Cada tarjeta
 usa la misma anatomía y el mismo ancho, así que una rejilla mixta se lee como una sola superficie tranquila.
 
-### Dos temas sobre un mismo diseño
+### Tres temas sobre un mismo diseño
 
 ![Temas](docs/images/themes.png)
 
 `Ink` es el look monocromo de tinta electrónica. `Aurora` pone un lavado de color a la deriva bajo el campo
-vivo y cristal en las tarjetas que la página deja ver. El tipo, los tamaños y la colocación son iguales en los
-dos, así que cambiar de tema nunca mueve un widget.
+vivo y cristal en las tarjetas que la página deja ver. `Lava lamp` mantiene el cristal y cambia el lavado por
+gotas de cera cálidas que suben, bajan y se funden. El tipo, los tamaños y la colocación son iguales en los
+tres, así que cambiar de tema nunca mueve un widget.
 
 ## Instalación
 
@@ -141,6 +147,7 @@ indica el paso de recarga.
   composer. Cada uno tiene su interruptor en Settings › Signal, y el comando **Toggle Signal** cambia los dos.
 - **La cifra central** de cada pantalla es tokens, sesiones, gasto, o nada para que los widgets lleven el hero
   solos. New session puede poner sus widgets junto a la cifra (el flanco) o debajo; Home siempre los apila.
+  **Rows** en New session muestra todas las tarjetas o solo la primera fila, para ventanas bajas.
 - **El cuadro de sesión** brilla con el color de estado mientras las sesiones piensan y luego pasa a gris
   después de los segundos que elijas.
 - **Depth** levanta cada tarjeta sobre una placa suave y desvanece el campo vivo en sus bordes;

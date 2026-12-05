@@ -37,6 +37,16 @@ function M.new(env: any)
 	local t = env.t
 	local tick = env.tick
 	local changed = env.changed
+	local layoutService = env.layout
+
+	-- Rune gives a plugin no window size, only Layout:Narrow (the phone-width layout). Narrow windows
+	-- get a two-column grid and no flank, so the cards never pile up in a wrapped row.
+	local function narrowWindow(): boolean
+		local ok, narrow = pcall(function()
+			return layoutService ~= nil and layoutService:Narrow() == true
+		end)
+		return ok and narrow == true
+	end
 	local prefs = env.prefs
 
 	local state: any = { cache = nil, fieldId = nil, fieldBuf = nil, lastDraft = 0, lastHome = 0 }
@@ -959,13 +969,13 @@ function M.new(env: any)
 	-- line. Equal widths and heights are what make a mixed grid read as one calm surface.
 
 	local CELL_W = 188
-	local BODY_H = 112
-	local CELL_GAP = 28
-	local ROW_GAP = 30
+	local BODY_H = 96
+	local CELL_GAP = 20
+	local ROW_GAP = 20
 	-- Depth: each card sits on a soft raised plate above the living field.
 	local PLATE_PX = 14
-	local PLATE_PY = 16
-	local PLATE_GAP = 14
+	local PLATE_PY = 12
+	local PLATE_GAP = 10
 	local PLATE_RADIUS = 14
 
 	local function card(c: any): any
@@ -984,7 +994,7 @@ function M.new(env: any)
 		end
 		-- Everything centred in its cell: narrow bodies (a dial, the month) keep the same
 		-- margins to their neighbours as wide ones, so no card looks set apart.
-		local content = ui.col({ w = CELL_W, gap = 12, align = "center" }, {
+		local content = ui.col({ w = CELL_W, gap = 10, align = "center" }, {
 			iconLabel(c.icon or "status", c.title or ""),
 			ui.col({
 				w = "full",
@@ -992,7 +1002,7 @@ function M.new(env: any)
 				align = "center",
 				justify = if v == "top" then "start" elseif v == "bottom" then "end" else "center",
 			}, { c.body }),
-			ui.row({ w = "full", h = 14, justify = "center" }, foot),
+			ui.row({ w = "full", h = 12, justify = "center" }, foot),
 		})
 		if not state.depth then
 			return content
@@ -1093,8 +1103,12 @@ function M.new(env: any)
 
 	local AURORA = { rgb("#A78BFA"), rgb("#22D3EE"), rgb("#2DD4BF") }
 
-	local function isAurora(p: any): boolean
-		return p.theme == "aurora"
+	-- `lava` is aurora's sibling: the same glass cards, with warm wax blobs that rise, sink and
+	-- merge under the field instead of the cool washes.
+	local LAVA = { rgb("#FF6A1A"), rgb("#FF2E63"), rgb("#FFB020"), rgb("#FF4D2E"), rgb("#E0307A") }
+
+	local function hasGlass(p: any): boolean
+		return p.theme == "aurora" or p.theme == "lava"
 	end
 
 	-- The glass a card sits on: the theme's surface, mostly opaque, with a hairline edge.
@@ -1310,6 +1324,74 @@ function M.new(env: any)
 			end
 		end
 		images:UpdateRgba(s.id, buf, WASH_W, WASH_H)
+		return s.id
+	end
+
+	-- Lava lamp: metaballs. Each blob climbs and sinks on its own slow beat with a little sway;
+	-- where their fields add past a threshold the wax is solid, with a soft glow around it, so
+	-- two blobs that pass each other melt together and pull apart. Same 96 x 64 gradient surface
+	-- and edge fade as the wash.
+	local LAVA_BLOBS = {
+		{ x = 0.14, r = 0.12, rate = 0.16, phase = 0.0, sway = 0.05 },
+		{ x = 0.32, r = 0.09, rate = 0.23, phase = 2.2, sway = 0.04 },
+		{ x = 0.5, r = 0.14, rate = 0.12, phase = 4.1, sway = 0.06 },
+		{ x = 0.68, r = 0.1, rate = 0.2, phase = 1.3, sway = 0.05 },
+		{ x = 0.86, r = 0.12, rate = 0.15, phase = 3.4, sway = 0.04 },
+	}
+
+	local function lava(key: string, strength: number, still: boolean, aspect: number): any
+		local LAVA_W = 96
+		local LAVA_H = 64
+		local s = surface("lava:" .. key, LAVA_W, LAVA_H)
+		if not s then
+			return nil
+		end
+		local time = if still then 3.1 else os.clock() * 0.45
+		local maxA = (if theme:IsDark() then 120 else 64) * strength
+		local buf = s.buf
+		local n = #LAVA_BLOBS
+		local bx, by, r2 = table.create(n), table.create(n), table.create(n)
+		for i = 1, n do
+			local b = LAVA_BLOBS[i]
+			bx[i] = b.x + b.sway * math.sin(time * 0.3 + b.phase * 1.7)
+			-- Lingers at the top and bottom like warm wax: a sine pushed toward its ends.
+			local t = math.sin(time * b.rate + b.phase)
+			by[i] = 0.5 - 0.44 * math.sign(t) * math.abs(t) ^ 0.7
+			-- A short strip (New session) would shrink them to dots: half again as big there.
+			local r = if aspect > 2 then b.r * 1.5 else b.r
+			r2[i] = r * r
+		end
+		for y = 0, LAVA_H - 1 do
+			local v = (y + 0.5) / LAVA_H
+			for x = 0, LAVA_W - 1 do
+				local u = (x + 0.5) / LAVA_W
+				local r, g, b, f = 0, 0, 0, 0
+				for i = 1, n do
+					-- The surface is stretched over the block: scale x by its aspect to keep blobs round.
+					local dx = (u - bx[i]) * aspect
+					local dy = v - by[i]
+					local k = r2[i] / (dx * dx + dy * dy + 0.0004)
+					r += LAVA[i][1] * k
+					g += LAVA[i][2] * k
+					b += LAVA[i][3] * k
+					f += k
+				end
+				local solid = math.clamp((f - 0.75) / 0.35, 0, 1)
+				local body = solid * solid * (3 - 2 * solid)
+				local glow = math.min(f, 1) * 0.28
+				local alpha = math.clamp((body * 0.85 + glow) * maxA * washFade(u, v), 0, 255)
+				if alpha < 1 then
+					buffer.writeu32(buf, (y * LAVA_W + x) * 4, 0)
+				else
+					buffer.writeu32(
+						buf,
+						(y * LAVA_W + x) * 4,
+						math.floor(r / f) + math.floor(g / f) * 256 + math.floor(b / f) * 65536 + math.floor(alpha) * 16777216
+					)
+				end
+			end
+		end
+		images:UpdateRgba(s.id, buf, LAVA_W, LAVA_H)
 		return s.id
 	end
 
@@ -2086,6 +2168,19 @@ function M.new(env: any)
 		})
 	end
 
+	-- "One row" on New session keeps the cards that fit beside or under the number in a single
+	-- row and drops the rest, so a short window never cuts a second row.
+	local function firstRow(p: any, screen: string, list: { any }, flank: boolean, cols: number): { any }
+		if screen ~= "draft" or p.draftRows ~= "one" then
+			return list
+		end
+		local out = {}
+		for i = 1, math.min(#list, if flank then 2 else cols) do
+			table.insert(out, list[i])
+		end
+		return out
+	end
+
 	local function screenWidgets(p: any, screen: string): { any }
 		local out = {}
 		for i = 1, Prefs.SLOTS[screen] do
@@ -2181,7 +2276,7 @@ function M.new(env: any)
 		minW = 280,
 		colGap = 4,
 		label = { tracking = 0.32 },
-		number = { size = 56, lineHeight = 64 },
+		number = { size = 44, lineHeight = 50 },
 	}
 
 	local MINI_CENTER = {
@@ -2195,7 +2290,7 @@ function M.new(env: any)
 		minW = 220,
 		colGap = 2,
 		label = { size = 9, tracking = 0.3 },
-		number = { size = 32, lineHeight = 36 },
+		number = { size = 25, lineHeight = 28 },
 	}
 
 	local function centerBlock(p: any, s: any, screen: string, sizes: any, still: boolean): any
@@ -2260,27 +2355,33 @@ function M.new(env: any)
 		local centerCol = centerBlock(p, s, screen, HERO_CENTER, still)
 
 		state.depth = p.depth == true
-		state.glass = if isAurora(p) then glass() else nil
+		state.glass = if hasGlass(p) then glass() else nil
 		state.intensity = math.clamp((tonumber(p.motionIntensity) or 100) / 100, 0, 2)
 		local ws = renderWidgets(s, screen, p, nowMs, still)
 		-- Flank only on New session: the Home block is ~686 px and two cards beside the number
 		-- need ~808, so they wrapped. Home always stacks.
-		local layout = if screen == "home" then "stack" else p.draftLayout
-		-- Balanced rows of equal cells, in the screen's column count (3 on Home, 4 on New session).
+		local narrow = narrowWindow()
+		local layout = if screen == "home" or narrow then "stack" else p.draftLayout
+		-- Balanced rows of equal cells, in the screen's column count (3 on Home, 4 on New session,
+		-- 2 in a narrow window).
 		local function grid(list: { any }): any
-			local cols = if screen == "home" then 3 else 4
+			local cols = if narrow then 2 elseif screen == "home" then 3 else 4
 			local rows = {}
+			-- New session rows never wrap: a wrapped row piled its cards one per line. A row wider
+			-- than the window scrolls sideways instead (Home keeps wrapping inside its fixed block).
 			for _, chunk in balancedChunks(list, cols) do
-				table.insert(rows, ui.row({ align = "start", justify = "center", gap = if state.depth then PLATE_GAP else CELL_GAP, wrap = true }, chunk))
+				table.insert(rows, ui.row({ align = "start", justify = "center", gap = if state.depth then PLATE_GAP else CELL_GAP, wrap = screen == "home" }, chunk))
 			end
 			return ui.col({ w = "full", align = "center", gap = if state.depth then PLATE_GAP else ROW_GAP }, rows)
 		end
 
 		local flank = layout == "flank" and #ws >= 2 and centerCol ~= nil
+		ws = firstRow(p, screen, ws, flank, if narrow then 2 else 4)
 		local stack = {}
 		if flank then
-			-- Mirrored: one card each side of the number; any others in a balanced row beneath.
-			table.insert(stack, ui.row({ w = "full", align = "center", justify = "center", gap = 48, wrap = true }, { ws[1], centerCol, ws[2] }))
+			-- Mirrored: one card each side of the number; any others in a balanced row beneath. The
+			-- row does not wrap (a wrapped flank stacked its cards one per line).
+			table.insert(stack, ui.row({ align = "center", justify = "center", gap = 32 }, { ws[1], centerCol, ws[2] }))
 			local rest = {}
 			for i = 3, #ws do
 				table.insert(rest, ws[i])
@@ -2296,13 +2397,15 @@ function M.new(env: any)
 				table.insert(stack, grid(ws))
 			end
 		end
-		local inner = ui.col({ w = "full", align = "center", gap = 34, py = 26 }, stack)
+		local inner = if screen == "home"
+			then ui.col({ w = "full", align = "center", gap = 18, py = 12 }, stack)
+			else ui.box({ w = "full", scrollX = true }, { ui.col({ w = "full", align = "center", gap = 18, py = 12 }, stack) })
 
 		local body = {}
 		local kind = if screen == "home" then p.homeMotion else p.draftMotion
 		local tall = not (flank and #ws == 2)
 		if state.glass then
-			local id = wash(screen, state.intensity, still)
+			local id = if p.theme == "lava" then lava(screen, state.intensity, still, (560 / (if tall then 400 else 180)) * 0.77) else wash(screen, state.intensity, still)
 			if id then
 				table.insert(body, ui.image({
 					image = id,
@@ -2409,8 +2512,11 @@ function M.new(env: any)
 		tick:Version()
 		local s, nowMs = scanNow()
 		state.lastDraft = nowMs
-		return ui.box({ w = "full", mt = 18, px = 6 }, {
-			hero(s, "draft", p, view, nowMs),
+		-- A tall block in the flow pushed the composer down and off a short window. Pinned, the
+		-- block leaves the flow: the composer keeps the place it has without Signal and the block
+		-- hangs below it. Any height left in the flow also pushes the composer down, so none is.
+		return ui.box({ w = "full", h = 0 }, {
+			ui.box({ pin = { left = 0, right = 0, top = 18 }, px = 6 }, { hero(s, "draft", p, view, nowMs) }),
 		})
 	end
 
@@ -2497,10 +2603,11 @@ function M.new(env: any)
 			}),
 			label(i18n:Date(nowMs, "monthDay") .. "  " .. string.format("%02d:%02d", hour, minute), { size = 9 }),
 		})
-		local defs = screenWidgets(p, screen)
 		local center = centerBlock(p, s, screen, MINI_CENTER, still)
 		local layout = if screen == "home" then "stack" else p.draftLayout
 		local cols = if screen == "home" then 3 else 4
+		local all = screenWidgets(p, screen)
+		local defs = firstRow(p, screen, all, layout == "flank" and #all >= 2 and center ~= nil, cols)
 		local tileW = if screen == "home" then MINI_CELL else MINI_CELL_DRAFT
 		-- Home scales its grid; the New session block is wider than this frame, so its plates keep
 		-- their width and wrap (at 820 the real flank row wraps too).
@@ -2545,7 +2652,7 @@ function M.new(env: any)
 		state.lastPreview = nowMs
 		local still = p.respectReducedMotion == true and view ~= nil and view.reducedMotion == true
 		state.depth = p.depth == true
-		state.glass = if isAurora(p) then glass() else nil
+		state.glass = if hasGlass(p) then glass() else nil
 		state.intensity = math.clamp((tonumber(p.motionIntensity) or 100) / 100, 0, 2)
 		local live = if screen == "home" then p.home else p.newSession
 		local kids = {}
@@ -2556,7 +2663,7 @@ function M.new(env: any)
 		else
 			local kind = if screen == "home" then p.homeMotion else p.draftMotion
 			if state.glass then
-				local id = wash("preview", state.intensity, still)
+				local id = if p.theme == "lava" then lava("preview", state.intensity, still, 2.2) else wash("preview", state.intensity, still)
 				if id then
 					table.insert(kids, ui.image({
 						image = id,

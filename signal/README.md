@@ -45,6 +45,10 @@ plugin surface redrawn every animation tick: `aurora` mist, `swarm` dots on a cu
 `plexus`, `globe`, or `None`. It moves faster and brighter while sessions think, and freezes when the system
 asks for reduced motion.
 
+The block hangs below the composer without taking room in the screen's layout, so it never pushes the
+composer down: on a short window its bottom is cut, never the composer. Its rows do not wrap, and a narrow
+window puts the number on top with the cards in two columns. **Rows › First row only** keeps a single row.
+
 ### Settings › Signal, with a live preview
 
 ![Settings › Signal](docs/images/settings.png)
@@ -62,13 +66,14 @@ activity grid, hour rhythm, tokens, streak, clock, recent sessions, context wind
 states, weekday, projects, today's timeline, month calendar, pace, model bars, spend bars, Go limits and the 5-hour history — and `None` leaves a slot empty. Every card uses the same anatomy and the same width, so a mixed grid
 reads as one calm surface.
 
-### Two themes over one layout
+### Three themes over one layout
 
 ![Themes](docs/images/themes.png)
 
 `Ink` is the monochrome e-ink look. `Aurora` puts a drifting colour wash under the living field and glass in
-the cards the page shows through. Type, sizes and placement are the same in both, so switching themes never
-moves a widget.
+the cards the page shows through. `Lava lamp` keeps the glass and swaps the wash for warm wax blobs that rise,
+sink and melt together. Type, sizes and placement are the same in all three, so switching themes never moves
+a widget.
 
 ## Installation
 
@@ -140,7 +145,7 @@ reload step.
   one switch in Settings › Signal, and the **Toggle Signal** command flips both.
 - **The centre number** on each screen is tokens, sessions, spend, or nothing so the widgets carry the hero
   alone. New session can put its widgets beside the number (the flank) or under it, and Home always stacks
-  them.
+  them. **Rows** on New session shows every card or only the first row, for short windows.
 - **The session square** glows in the status colour while sessions think, then fades to grey after the number
   of seconds you set.
 - **Depth** lifts each card onto a soft plate and fades the living field at its edges; **Separators** draws

@@ -78,6 +78,10 @@
   "row.layout.description": "Widgets a los lados del número o en una fila debajo.",
   "layout.flank": "A los lados",
   "layout.stack": "Debajo",
+  "row.rows": "Filas",
+  "row.rows.description": "Solo la primera fila evita que una ventana baja corte las tarjetas.",
+  "rows.all": "Todas",
+  "rows.one": "Solo la primera",
   "row.widget": "Widget {{n}}",
   "widget.none": "Ninguno",
   "widget.models": "Anillo de modelos",
@@ -193,9 +197,10 @@
   "widget.status.caption": "{{count}} sesiones en total",
   "widget.modelbars.caption": "{{count}} sesiones · 7d",
   "row.theme": "Tema",
-  "row.theme.description": "Tinta es el look de tinta. Aurora pone color bajo el fondo y cristal en las tarjetas.",
+  "row.theme.description": "Tinta es el look de tinta. Aurora pone color bajo el fondo y cristal en las tarjetas; Lámpara de lava cambia el color por gotas cálidas que suben, bajan y se funden.",
   "theme.ink": "Tinta",
   "theme.aurora": "Aurora",
+  "theme.lava": "Lámpara de lava",
   "row.depth": "Profundidad",
   "row.depth.description": "Los widgets flotan sobre placas suaves y el fondo se desvanece en los bordes."
 }

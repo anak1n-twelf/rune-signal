@@ -200,7 +200,7 @@ define({
 	title: "signal.rhythm",
 	render: (k) => {
 		const s = k.s;
-		const height = 78;
+		const height = 50;
 		const bars = [];
 		for (let h = 0; h <= 23; h++) {
 			const count = s.hours[h];
@@ -254,7 +254,7 @@ define({
 			bars.push(
 				ui.box({
 					w: 6,
-					h: maxV > 0 && day.tokens > 0 ? Math.max(3, Math.floor((day.tokens / maxV) * 78 + 0.5)) : 1,
+					h: maxV > 0 && day.tokens > 0 ? Math.max(3, Math.floor((day.tokens / maxV) * 50 + 0.5)) : 1,
 					fill: k.ink,
 					opacity: i === N ? 0.95 : day.tokens > 0 ? 0.4 : 0.15,
 					help: k.i18n.Date(day.at, "monthDay") + " · " + k.compact(day.tokens),
@@ -265,7 +265,7 @@ define({
 			icon: k.widget.icon,
 			title: k.t(k.widget.title),
 			valign: "bottom",
-			body: ui.row({ w: k.cellW, justify: "between", h: 78, align: "end" }, bars),
+			body: ui.row({ w: k.cellW, justify: "between", h: 50, align: "end" }, bars),
 			caption: k.compact(sum) + " " + k.t("widget.tokens.caption"),
 		});
 	},
@@ -478,10 +478,10 @@ define({
 			const v = k.s.weekdays[d];
 			cols.push(
 				ui.col({ gap: 6, align: "center" }, [
-					ui.col({ h: 78, justify: "end" }, [
+					ui.col({ h: 50, justify: "end" }, [
 						ui.box({
 							w: 12,
-							h: maxV > 0 && v > 0 ? Math.max(3, Math.floor((v / maxV) * 78 + 0.5)) : 1,
+							h: maxV > 0 && v > 0 ? Math.max(3, Math.floor((v / maxV) * 50 + 0.5)) : 1,
 							fill: k.ink,
 							opacity: d === k.s.weekday ? 0.95 : v > 0 ? 0.4 : 0.15,
 							help: String(v),
@@ -724,7 +724,7 @@ define({
 			bars.push(
 				ui.box({
 					w: 6,
-					h: maxV > 0 && day.cost > 0 ? Math.max(3, Math.floor((day.cost / maxV) * 78 + 0.5)) : 1,
+					h: maxV > 0 && day.cost > 0 ? Math.max(3, Math.floor((day.cost / maxV) * 50 + 0.5)) : 1,
 					fill: k.ink,
 					opacity: i === N ? 0.95 : day.cost > 0 ? 0.4 : 0.15,
 					help: k.i18n.Date(day.at, "monthDay") + " · " + k.money(day.cost),
@@ -735,7 +735,7 @@ define({
 			icon: k.widget.icon,
 			title: k.t(k.widget.title),
 			valign: "bottom",
-			body: ui.row({ w: k.cellW, justify: "between", h: 78, align: "end" }, bars),
+			body: ui.row({ w: k.cellW, justify: "between", h: 50, align: "end" }, bars),
 			caption: k.money(sum) + " " + k.t("widget.tokens.caption"),
 		});
 	},
@@ -851,15 +851,15 @@ define({
 // One bar: a column of the bar's track with the used share filled from the bottom. A missing
 // reading leaves a hairline so the gap still reads as time passing.
 function hourBar(k, used, fade) {
-	// A 0.7 % reading is under a pixel at 56 pt, so a reading that is not zero gets a 2 pt stub
+	// A 0.7 % reading is under a pixel at 40 pt, so a reading that is not zero gets a 2 pt stub
 	// at least; zero and missing readings get the hairline.
 	if (used === null || used <= 0) {
-		return ui.col({ grow: 1, h: 56 }, [ui.box({ grow: 100 }), ui.box({ h: 2, fill: "surface-3" })]);
+		return ui.col({ grow: 1, h: 40 }, [ui.box({ grow: 100 }), ui.box({ h: 2, fill: "surface-3" })]);
 	}
 	const p = clamp(used, 0, 100);
 	const hot = p >= 90;
 	const stub = Math.max(p, 4);
-	return ui.col({ grow: 1, h: 56 }, [
+	return ui.col({ grow: 1, h: 40 }, [
 		ui.box({ grow: Math.max(100 - stub, 0.0001) }),
 		ui.box({ grow: stub, fill: hot ? "status-danger" : k.ink, opacity: 0.75 * fade, radius: 1 }),
 	]);

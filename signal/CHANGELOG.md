@@ -1,5 +1,18 @@
 # Changelog
 
+## 0.4.0 - 2026-12-05
+
+- **New session no longer pushes the composer down.** The block is pinned under the composer and leaves the
+  layout flow, so the composer keeps the place it has without Signal; on a short window the bottom of the block is
+  cut instead of the composer.
+- **Cards no longer pile up when the window shrinks.** New session rows do not wrap (a row wider than the window
+  scrolls sideways), and in a narrow window (`Layout:Narrow`) the number sits on top with the cards in two columns.
+- Denser cards and a smaller number so the first row fits more windows.
+- **New `Rows` setting on New session:** `All`, or `First row only` so a short window never cuts a second row.
+- **New `Lava lamp` theme.** Aurora's glass cards over warm wax blobs (metaballs) that rise, sink and melt
+  together; blobs stay round on Home and grow on the short New session strip.
+- Only the JavaScript tree was checked in the app; the `.luau` mirror carries the same edits.
+
 ## 0.3.2 - 2026-12-05
 
 - **Hourly bars show small readings.** A reading that is not zero gets a 2 pt stub, so a 0.7 % window is visible

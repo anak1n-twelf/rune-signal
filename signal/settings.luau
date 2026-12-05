@@ -199,6 +199,7 @@ function M.render(view: any, env: any): any
 		table.insert(draftRows, selectRow(view, env, "draftCenter", Prefs.CENTERS, "center", env.t("row.center"), env.t("row.center.description")))
 		table.insert(draftRows, selectRow(view, env, "draftMotion", Prefs.MOTIONS, "motion", env.t("row.motion"), env.t("row.motion.description")))
 		table.insert(draftRows, selectRow(view, env, "draftLayout", Prefs.LAYOUTS, "layout", env.t("row.layout"), env.t("row.layout.description")))
+		table.insert(draftRows, selectRow(view, env, "draftRows", Prefs.ROWS, "rows", env.t("row.rows"), env.t("row.rows.description")))
 		widgetRows(view, env, draftRows, "draft")
 	end
 	local styleRows = {
