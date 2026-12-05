@@ -3,7 +3,8 @@
 ## Unreleased
 
 - **Docs: Signal runs on Linux too.** The badge, requirements and install steps said Windows only. The plugin has no
-  platform-specific code and was already working on Linux; the docs now say so and add the `--plugin-dir` route.
+  platform-specific code and was already working on Linux; the docs now say so, give the Linux plugins folder
+  (`~/.local/share/rune-opencode/plugins/signal`, confirmed on an Omarchy laptop running 0.4.0) and add the `--plugin-dir` route.
 
 ## 0.4.0 - 2026-12-05
 

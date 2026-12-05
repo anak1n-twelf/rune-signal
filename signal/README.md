@@ -86,9 +86,10 @@ a widget.
 
 **Install**
 
-1. Copy the `signal` folder into your Rune plugins folder (Windows: `%APPDATA%\rune-opencode\plugins\signal`), **or**
-   start Rune with `--plugin-dir` pointing at the folder that contains `signal` (any OS, Linux included).
-   Never both.
+1. Copy the `signal` folder into your Rune plugins folder, **or** start Rune with `--plugin-dir` pointing at the
+   folder that contains `signal`. Never both.
+   - Windows: `%APPDATA%\rune-opencode\plugins\signal`.
+   - Linux: `~/.local/share/rune-opencode/plugins/signal`.
 2. Restart Rune.
 3. Open **Settings › Extensions › Plugins** and enable **Signal**.
 4. Open **Settings › Signal** to set the name, the centre number, the widgets and the background.
@@ -120,7 +121,7 @@ If anything fails, stop and show me the error. Do not delete anything outside th
 ```
 
 The agent needs PowerShell and network access; no admin rights. It does not touch your sessions. On Linux,
-download the same `signal-*.zip` and put its `signal/` folder in your plugins folder or the `--plugin-dir` one.
+download the same `signal-*.zip` and put its `signal/` folder in `~/.local/share/rune-opencode/plugins/signal` (or the `--plugin-dir` one).
 
 ## Updating
 

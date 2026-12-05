@@ -90,9 +90,10 @@ tres, así que cambiar de tema nunca mueve un widget.
 
 **Instalar**
 
-1. Copia la carpeta `signal` en tu carpeta de plugins de Rune (Windows: `%APPDATA%\rune-opencode\plugins\signal`), **o**
-   arranca Rune con `--plugin-dir` apuntando a la carpeta que contiene `signal` (cualquier sistema, Linux incluido).
-   Nunca las dos.
+1. Copia la carpeta `signal` en tu carpeta de plugins de Rune, **o** arranca Rune con `--plugin-dir` apuntando a
+   la carpeta que contiene `signal`. Nunca las dos.
+   - Windows: `%APPDATA%\rune-opencode\plugins\signal`.
+   - Linux: `~/.local/share/rune-opencode/plugins/signal`.
 2. Reinicia Rune.
 3. Abre **Settings › Extensions › Plugins** y activa **Signal**.
 4. Abre **Settings › Signal** para poner el nombre, la cifra central, los widgets y el fondo.
@@ -123,7 +124,7 @@ Si algo falla, para y muéstrame el error. No borres nada fuera del destino y la
 ```
 
 El agente necesita PowerShell y red; no necesita admin. No toca tus sesiones. En Linux, descarga el mismo
-`signal-*.zip` y pon su carpeta `signal/` en tu carpeta de plugins o en la de `--plugin-dir`.
+`signal-*.zip` y pon su carpeta `signal/` en `~/.local/share/rune-opencode/plugins/signal` (o en la de `--plugin-dir`).
 
 ## Actualización
 

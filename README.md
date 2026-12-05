@@ -82,7 +82,8 @@ background as you change them. The Style rows sit directly under it, then Style,
 
 1. Copy `signal/` into your Rune plugins folder:
    - Windows: `%APPDATA%\rune-opencode\plugins\signal`.
-   - Linux (or any OS): start Rune with `--plugin-dir` pointing at the folder that contains `signal`. Never both.
+   - Linux: `~/.local/share/rune-opencode/plugins/signal`.
+   - Or start Rune with `--plugin-dir` pointing at the folder that contains `signal` (any OS). Never both.
 2. Restart Rune. Requirements: **Windows or Linux**, **OpenCode Rune 1.13+** (contract `1.15`).
 3. Open **Settings › Extensions › Plugins** and enable **Signal**, then open **Settings › Signal** to set it
    up: the name, the centre number, the widgets, the background and the theme.
@@ -117,7 +118,7 @@ If anything fails, stop and show me the error. Do not delete anything outside th
 ```
 
 The agent needs PowerShell and network access; no admin rights. It does not touch your sessions. On Linux,
-download the same `signal-*.zip` and put its `signal/` folder in your plugins folder or the `--plugin-dir` one.
+download the same `signal-*.zip` and put its `signal/` folder in `~/.local/share/rune-opencode/plugins/signal` (or the `--plugin-dir` one).
 
 ## Updating
 
