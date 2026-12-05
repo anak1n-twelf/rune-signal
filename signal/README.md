@@ -6,7 +6,7 @@
 
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 [![OpenCode Rune](https://img.shields.io/badge/OpenCode%20Rune-1.13%2B-6f42c1)](https://github.com/anomalyco/opencode-rune)
-[![Platform](https://img.shields.io/badge/platform-Windows-2ea44f)](#compatibility)
+[![Platform](https://img.shields.io/badge/platform-Windows%2FLinux-2ea44f)](#compatibility)
 
 [Feature tour](#feature-tour) · [Install](#installation) · [Using Signal](#using-signal) · [What Signal reads](#what-signal-reads) · [Privacy](#privacy) · [Development](#development) · [Español](README.es.md)
 
@@ -80,11 +80,15 @@ a widget.
 **Requirements**
 
 - **OpenCode Rune 1.13 or newer.** Signal uses official APIs only (contract `1.15`).
-- **Windows.** The release asset targets Rune on Windows.
+- **Windows or Linux.** Signal has no platform-specific code: it reads the sessions and models Rune already has,
+  the system clock and Rune's own server, so the same folder runs on both. The updater script and the
+  agent prompt below are Windows (PowerShell); on Linux, replace the folder by hand.
 
 **Install**
 
-1. Copy the `signal` folder into your Rune plugins folder: `%APPDATA%\rune-opencode\plugins\signal`.
+1. Copy the `signal` folder into your Rune plugins folder (Windows: `%APPDATA%\rune-opencode\plugins\signal`), **or**
+   start Rune with `--plugin-dir` pointing at the folder that contains `signal` (any OS, Linux included).
+   Never both.
 2. Restart Rune.
 3. Open **Settings › Extensions › Plugins** and enable **Signal**.
 4. Open **Settings › Signal** to set the name, the centre number, the widgets and the background.
@@ -115,7 +119,8 @@ Target: %APPDATA%\rune-opencode\plugins\signal
 If anything fails, stop and show me the error. Do not delete anything outside the target and the backup folder.
 ```
 
-The agent needs PowerShell and network access; no admin rights. It does not touch your sessions.
+The agent needs PowerShell and network access; no admin rights. It does not touch your sessions. On Linux,
+download the same `signal-*.zip` and put its `signal/` folder in your plugins folder or the `--plugin-dir` one.
 
 ## Updating
 
@@ -178,7 +183,8 @@ reload step.
   language's files.
 - **The JavaScript tree is the one that runs in the app.** The Luau tree mirrors the same edits for older
   builds. Locales are shared.
-- **Windows.** The release asset targets Rune on Windows.
+- **Windows and Linux.** One folder, no platform code. Only `dev/update.ps1` and `dev/check.ps1` need PowerShell;
+  `dev/check.sh` runs anywhere with a POSIX shell.
 - Signal uses official slots only; there are no custom overlays, no extra tabs and no second dashboard.
 
 ## Privacy
