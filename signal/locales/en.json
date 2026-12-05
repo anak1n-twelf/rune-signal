@@ -164,7 +164,7 @@
   "widget.hourly.none": "no Go subscription",
   "widget.hourly.error": "no data",
   "widget.hourly.collecting": "collecting readings…",
-  "widget.hourly.caption": "5h window · now {{percent}}%",
+  "widget.hourly.caption": "now {{percent}}% · {{count}} readings",
   "widget.limits.loading": "reading Go…",
   "widget.limits.none": "no Go subscription",
   "widget.limits.error": "no data",

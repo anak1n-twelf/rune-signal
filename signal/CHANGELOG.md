@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.3.2 - 2026-12-05
+
+- **Hourly bars show small readings.** A reading that is not zero gets a 2 pt stub, so a 0.7 % window is visible
+  instead of a flat line, and zero or missing readings keep the hairline.
+- **The caption counts the readings** Signal has taken: `now 1% · 14 readings`.
+- Only the JavaScript tree was checked in the app; the `.luau` mirror carries the same edits.
+
 ## 0.3.1 - 2026-12-05
 
 - **New `Hourly` widget: the five-hour window as a history.** Twenty 15-minute bars of the 5-hour

@@ -164,7 +164,7 @@
   "widget.hourly.none": "sin suscripción Go",
   "widget.hourly.error": "sin datos",
   "widget.hourly.collecting": "reuniendo lecturas…",
-  "widget.hourly.caption": "ventana de 5 h · ahora {{percent}}%",
+  "widget.hourly.caption": "ahora {{percent}}% · {{count}} lecturas",
   "widget.limits.loading": "leyendo Go…",
   "widget.limits.none": "sin suscripción Go",
   "widget.limits.error": "sin datos",

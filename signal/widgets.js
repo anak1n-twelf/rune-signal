@@ -851,14 +851,17 @@ define({
 // One bar: a column of the bar's track with the used share filled from the bottom. A missing
 // reading leaves a hairline so the gap still reads as time passing.
 function hourBar(k, used, fade) {
-	if (used === null) {
-		return ui.col({ grow: 1, h: 56 }, [ui.box({ grow: 100 }), ui.box({ h: 1, fill: "surface-3" })]);
+	// A 0.7 % reading is under a pixel at 56 pt, so a reading that is not zero gets a 2 pt stub
+	// at least; zero and missing readings get the hairline.
+	if (used === null || used <= 0) {
+		return ui.col({ grow: 1, h: 56 }, [ui.box({ grow: 100 }), ui.box({ h: 2, fill: "surface-3" })]);
 	}
 	const p = clamp(used, 0, 100);
 	const hot = p >= 90;
+	const stub = Math.max(p, 4);
 	return ui.col({ grow: 1, h: 56 }, [
-		ui.box({ grow: Math.max(100 - p, 0.0001) }),
-		ui.box({ grow: Math.max(p, 0.0001), fill: hot ? "status-danger" : k.ink, opacity: 0.75 * fade, radius: 1 }),
+		ui.box({ grow: Math.max(100 - stub, 0.0001) }),
+		ui.box({ grow: stub, fill: hot ? "status-danger" : k.ink, opacity: 0.75 * fade, radius: 1 }),
 	]);
 }
 
@@ -888,7 +891,7 @@ define({
 			title: title,
 			valign: "top",
 			body: ui.row({ w: k.cellW, gap: 2 }, bars),
-			caption: k.t("widget.hourly.caption", { percent: String(Math.floor(H.current + 0.5)) }),
+			caption: k.t("widget.hourly.caption", { percent: String(Math.floor(H.current + 0.5)), count: String(H.samples) }),
 		});
 	},
 });
