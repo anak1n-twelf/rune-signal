@@ -1,5 +1,24 @@
 # Changelog
 
+## 0.3.0 - 2026-12-04
+
+- **Two new opt-in widgets for the OpenCode Go allowance.** `Allowance` shows the remaining percentage of the
+  window that binds first (a limited one, else the highest level, else the most used, else the one that resets
+  soonest) on a dial with the three windows as arcs, and captions the time until that window resets
+  (`5h · resets in 2h 14m`). `Limits` lists the 5-hour, weekly and monthly windows with the used percentage, a
+  bar marked at the window's own pace and `limited` in the danger ink when a window is blocked, plus the
+  Console budgets row (spent of limit) when the server returns `data.budgets[]`. Both are in the picker and
+  default to `none`, so no slot changes.
+- **One shared reading for both cards.** A single store in `signal.js` reads
+  `GET /api/experimental/usage/limits` from the local OpenCode server the plugin already uses: one request in
+  flight, every 30 s while a visible Signal screen holds one of the two cards and not at all otherwise (nothing is
+  read for users who never pick them), the last good reading kept
+  and drawn dimmer (`stale`) when a read fails, and no await inside a render. The windows, pace, binding
+  window, remaining percentage and budgets are normalised once per refresh and memoised, never per widget.
+  No `Http`, no keys: the request never leaves the machine. Loading, no data, no Go subscription and limit
+  reached each get a short localised state instead of an empty card or a misleading 0%.
+- Only the JavaScript tree was checked in the app; the `.luau` mirror carries the same edits.
+
 ## 0.2.1 - 2026-12-04
 
 - **The living field costs a fraction of what it did, in every Background style.** The four drifting

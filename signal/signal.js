@@ -19,6 +19,7 @@ const Prefs = require("./prefs");
 const M = {};
 
 const DAY = 86400000;
+const HOUR = 3600000;
 const N = 84; // 12 weeks of days kept for the grid
 
 // os.clock() stand-in: seconds since this module loaded (Psychoscript has no `performance`).
@@ -58,6 +59,10 @@ function str(value) {
 // Luau `a or b`: only nil and false fall through ("" and 0 are kept).
 function luaOr(a, b) {
 	return a === undefined || a === null || a === false ? b : a;
+}
+
+function isTable(value) {
+	return typeof value === "object" && value !== null;
 }
 
 function pad2(n) {
@@ -279,6 +284,275 @@ function newSignal(env) {
 				await task.wait(1);
 			}
 		});
+	}
+
+	// ── Go limits ───────────────────────────────────────────────────────────────────────────
+	// The OpenCode Go allowance, read once for the whole plugin the way go-usage's store does it:
+	// one request in flight, every 30 s while a visible Signal screen holds a quota or limits widget and none otherwise,
+	// the last good reading kept (and marked stale) when a read fails, never an await in render.
+	// The endpoint is the local OpenCode server this plugin already talks to; no Http, no keys and
+	// nothing leaves the machine. The arithmetic is go-usage's model.js: windowStart, viewWindow,
+	// viewWindows, tightest, shownPercent and level.
+
+	const LIMITS_PATH = "/api/experimental/usage/limits";
+	const LIMITS_EVERY = 30000;
+	const LIMIT_KEYS = ["rolling", "weekly", "monthly"];
+
+	state.limits = { info: undefined, failed: false, updatedAt: 0 };
+	state.limitsBusy = false;
+	state.limitsView = null;
+	state.limitsBucket = -1;
+	state.limitsWanted = -Infinity; // the last render that drew a quota or limits widget
+
+	function daysInMonth(year, month) {
+		if (month < 1) {
+			year -= 1;
+			month += 12;
+		}
+		const lengths = [31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31];
+		if (month === 2 && ((year % 4 === 0 && year % 100 !== 0) || year % 400 === 0)) {
+			return 29;
+		}
+		return lengths[month - 1];
+	}
+
+	// Days since the Unix epoch for a proleptic Gregorian date (Howard Hinnant's days_from_civil).
+	function daysFromCivil(y, m, d) {
+		if (m <= 2) {
+			y -= 1;
+		}
+		const era = Math.floor((y >= 0 ? y : y - 399) / 400);
+		const yoe = y - era * 400;
+		const mp = fmod(m + 9, 12);
+		const doy = Math.floor((153 * mp + 2) / 5) + d - 1;
+		const doe = yoe * 365 + Math.floor(yoe / 4) - Math.floor(yoe / 100) + doy;
+		return era * 146097 + doe - 719468;
+	}
+
+	// When a window started: 5 hours or 7 days before its reset, one UTC calendar month for the
+	// monthly one (clamped to the shorter month's last day).
+	function limitStart(key, resetsAt) {
+		if (key === "rolling") {
+			return resetsAt - 5 * HOUR;
+		}
+		if (key === "weekly") {
+			return resetsAt - 7 * DAY;
+		}
+		const at = new Date(Math.floor(resetsAt / 1000) * 1000);
+		let year = at.getUTCFullYear();
+		let month = at.getUTCMonth() + 1 - 1;
+		if (month < 1) {
+			year -= 1;
+			month += 12;
+		}
+		const day = Math.min(at.getUTCDate(), daysInMonth(year, month));
+		return daysFromCivil(year, month, day) * DAY + fmod(resetsAt, DAY);
+	}
+
+	// One window with its pace: usage compared with how much of the window has passed.
+	function windowView(key, meter, nowMs) {
+		const used = clamp(tonumber(meter.percent) ?? 0, 0, 100);
+		const resetsAt = tonumber(meter.resetsAt) ?? nowMs;
+		const limited = meter.limited === true;
+		const start = limitStart(key, resetsAt);
+		const length = Math.max(1, resetsAt - start);
+		const elapsed = clamp(((nowMs - start) / length) * 100, 0, 100);
+		const delta = used - elapsed;
+		const pace = limited ? "limited" : used < 1 ? "idle" : delta > 10 ? "ahead" : delta < -10 ? "under" : "even";
+		// Projecting from the first sliver of a window is noise, so only project past 10% elapsed and 20% used.
+		let runsOutAt;
+		if (!limited && used >= 20 && used < 100 && elapsed >= 10) {
+			const perMs = used / Math.max(1, nowMs - start);
+			const at = nowMs + (100 - used) / perMs;
+			if (at < resetsAt) {
+				runsOutAt = at;
+			}
+		}
+		const level = limited || used >= 90 ? 2 : used >= 75 || (runsOutAt !== undefined && used >= 50) ? 1 : 0;
+		return { key: key, used: used, left: 100 - used, elapsed: elapsed, limited: limited, resetsAt: resetsAt, pace: pace, runsOutAt: runsOutAt, level: level };
+	}
+
+	// The window that binds first: a limited one, else the highest level, else the most used, else
+	// the one that runs out soonest.
+	function tightestWindow(windows) {
+		const list = windows.slice();
+		function less(a, b) {
+			if (a.limited !== b.limited) {
+				return a.limited;
+			}
+			if (a.level !== b.level) {
+				return a.level > b.level;
+			}
+			if (a.used !== b.used) {
+				return a.used > b.used;
+			}
+			return (a.runsOutAt ?? Infinity) < (b.runsOutAt ?? Infinity);
+		}
+		list.sort((a, b) => (less(a, b) ? -1 : less(b, a) ? 1 : 0));
+		return list[0];
+	}
+
+	// Console budgets (`data.budgets[]`): label plus spent of limit, as go-usage's report row.
+	function budgetViews(info) {
+		const out = [];
+		for (const b of listOf(isTable(info) ? info.budgets : undefined)) {
+			if (!isTable(b)) {
+				continue;
+			}
+			const limit = tonumber(b.limit) ?? 0;
+			const spent = tonumber(b.spent) ?? 0;
+			const used = limit > 0 ? clamp((spent / limit) * 100, 0, 100) : 0;
+			let name = "";
+			if (b.coverage === "all") {
+				const vendors = [];
+				for (const vendor of listOf(b.vendors)) {
+					vendors.push(str(vendor));
+				}
+				name = vendors.join(", ");
+			} else {
+				const names = [];
+				for (const model of listOf(b.models)) {
+					if (isTable(model)) {
+						names.push(str(luaOr(luaOr(model.name, model.modelID), "")));
+					}
+				}
+				name = names.join(", ");
+			}
+			if (name === "") {
+				name = "—";
+			}
+			out.push({ name: name, spent: spent, limit: limit, used: used, level: used >= 90 ? 2 : used >= 75 ? 1 : 0 });
+		}
+		return out;
+	}
+
+	// The reading the widgets draw, computed once and not per widget: the three windows with their
+	// pace, the one that binds first, its remaining percentage and the budgets.
+	function normalizeLimits(nowMs) {
+		const L = state.limits;
+		const view = {
+			status: "loading",
+			stale: L.failed === true && isTable(L.info),
+			windows: [],
+			tightest: null,
+			remaining: 0,
+			arcs: [],
+			budgets: [],
+			updatedAt: L.updatedAt,
+		};
+		const go = isTable(L.info) ? L.info.go : undefined;
+		if (!isTable(go)) {
+			// No reading yet is "loading"; a read that failed with nothing cached is "error"; a
+			// server that answers without a Go entitlement is "none".
+			view.status = isTable(L.info) ? "none" : L.failed ? "error" : "loading";
+			return view;
+		}
+		for (const key of LIMIT_KEYS) {
+			if (isTable(go[key])) {
+				view.windows.push(windowView(key, go[key], nowMs));
+			}
+		}
+		view.budgets = budgetViews(L.info);
+		if (view.windows.length === 0) {
+			view.status = "none";
+			return view;
+		}
+		view.status = "ready";
+		const top = tightestWindow(view.windows);
+		view.tightest = top;
+		// shownPercent(tightest, "remaining"): a limited window is all used.
+		view.remaining = Math.floor((top.limited ? 0 : clamp(top.left, 0, 100)) + 0.5);
+		// Three arcs in one turn: each window's headroom, scaled together so a full ring means
+		// fully fresh and an empty one means spent.
+		let sum = 0;
+		const raw = [];
+		for (const w of view.windows) {
+			const share = (w.limited ? 0 : clamp(w.left, 0, 100)) / 100;
+			raw.push(share);
+			sum += share;
+		}
+		const scale = sum > 1 ? 1 / sum : 1;
+		for (const share of raw) {
+			view.arcs.push(share * scale);
+		}
+		return view;
+	}
+
+	// Memoised on a 15 s bucket: pace and the reset timer move with the clock, but no render pays
+	// for the window arithmetic twice inside one tick of it.
+	function limitsFor(nowMs) {
+		const bucket = Math.floor(nowMs / 15000);
+		if (state.limitsView !== null && state.limitsBucket === bucket) {
+			return state.limitsView;
+		}
+		state.limitsView = normalizeLimits(nowMs);
+		state.limitsBucket = bucket;
+		return state.limitsView;
+	}
+
+	async function refreshLimits() {
+		if (!server || state.limitsBusy) {
+			return;
+		}
+		state.limitsBusy = true;
+		let ok = true;
+		let res;
+		try {
+			res = await server.RequestAsync("GET", LIMITS_PATH);
+		} catch (e) {
+			ok = false;
+		}
+		state.limitsBusy = false;
+		if (state.disposed) {
+			return;
+		}
+		if (ok && isTable(res) && res.ok === true && isTable(res.json)) {
+			state.limits.info = res.json.data;
+			state.limits.failed = false;
+			state.limits.updatedAt = now();
+		} else {
+			// Keep the last good reading; `stale` dims both cards until a read succeeds again.
+			state.limits.failed = true;
+			if (state.limits.updatedAt === 0) {
+				state.limits.updatedAt = now();
+			}
+		}
+		state.limitsView = null;
+		changed.Fire();
+	}
+
+	if (server) {
+		task.spawn(async () => {
+			let lastAt = -Infinity;
+			while (!state.disposed) {
+				const t0 = now();
+				// Only a render that drew a Go widget asks for a reading, so nothing is read for users who never pick one.
+				const wanted = t0 - state.limitsWanted < 1500;
+				if (wanted && t0 - lastAt > LIMITS_EVERY) {
+					lastAt = t0;
+					await refreshLimits();
+				}
+				await task.wait(1);
+			}
+		});
+	}
+
+	// "3h 12m", "2d 4h", "45m", "<1m".
+	function duration(ms) {
+		if (ms < 60000) {
+			return "<1m";
+		}
+		const minutes = Math.floor(ms / 60000 + 0.5);
+		const days = Math.floor(minutes / 1440);
+		const hours = Math.floor((minutes % 1440) / 60);
+		const mins = minutes % 60;
+		if (days > 0) {
+			return hours > 0 ? days + "d " + hours + "h" : days + "d";
+		}
+		if (hours > 0) {
+			return mins > 0 ? hours + "h " + mins + "m" : hours + "h";
+		}
+		return mins + "m";
 	}
 
 	function listOf(value) {
@@ -642,7 +916,9 @@ function newSignal(env) {
 			return null;
 		}
 		const [ir, ig, ib] = inkRgb();
-		const parts = [`${ir},${ig},${ib}`, spec.kind];
+		// `alpha` fades the whole reading, for a stale source.
+		const shade = clamp(spec.alpha ?? 1, 0, 1);
+		const parts = [`${ir},${ig},${ib}`, spec.kind, shade.toFixed(2)];
 		for (const v of spec.values) {
 			parts.push(Number(v).toFixed(3));
 		}
@@ -661,7 +937,7 @@ function newSignal(env) {
 			for (const [i0, v] of spec.values.entries()) {
 				if (v > 0) {
 					const gap = spec.values.length > 1 ? 0.014 : 0;
-					spans.push({ from: acc + gap / 2, to: acc + v - gap / 2, a: Math.max(70, 255 - i0 * 55) });
+					spans.push({ from: acc + gap / 2, to: acc + v - gap / 2, a: Math.max(70, 255 - i0 * 55) * shade });
 				}
 				acc += v;
 			}
@@ -783,7 +1059,8 @@ function newSignal(env) {
 		]);
 	}
 
-	function dialBlock(key, spec, value, sub, icon, title, caption) {
+	function dialBlock(key, spec, value, sub, icon, title, caption, dim) {
+		const fade = dim ?? 1;
 		const id = dial(key, spec);
 		const face = [];
 		if (id) {
@@ -797,10 +1074,10 @@ function newSignal(env) {
 					mono: true,
 					tabular: true,
 					color: INK,
-					opacity: 0.8,
+					opacity: 0.8 * fade,
 					noWrap: true,
 				}),
-				ui.text(sub, { size: 9, mono: true, color: "text-muted", noWrap: true }),
+				ui.text(sub, { size: 9, mono: true, color: "text-muted", opacity: fade, noWrap: true }),
 			]),
 		);
 		return card({ icon: icon, title: title, body: ui.box({ w: DIAL_PT, h: DIAL_PT }, face), caption: caption });
@@ -1927,6 +2204,8 @@ function newSignal(env) {
 			compact: compact,
 			money: money,
 			delta: delta,
+			duration: duration,
+			limits: limitsFor(nowMs),
 			label: label,
 			iconLabel: iconLabel,
 			caption: caption,
@@ -1949,8 +2228,8 @@ function newSignal(env) {
 				lineHeight: (size ?? 40) + 6,
 			});
 		};
-		kit.dial = (spec, value, sub, icon, title, cap) => {
-			return dialBlock(kit.key, spec, value, sub, icon, title, cap);
+		kit.dial = (spec, value, sub, icon, title, cap, dim) => {
+			return dialBlock(kit.key, spec, value, sub, icon, title, cap, dim);
 		};
 		kit.statusDot = (busy, size) => {
 			return statusDot(p, busy, size ?? 6, false, still);
@@ -1981,6 +2260,9 @@ function newSignal(env) {
 		for (let i = 1; i <= Prefs.SLOTS[screen]; i++) {
 			const def = Widgets.byId[p[screen + "W" + i]];
 			if (def) {
+				if (def.id === "quota" || def.id === "limits") {
+					state.limitsWanted = now();
+				}
 				out.push(def);
 			}
 		}

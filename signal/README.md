@@ -20,8 +20,8 @@ draws them with the app's own type and colour tokens, so it looks like part of t
 bolted onto it.
 
 - **Two screen slots.** `home.main` and `new-session.composer.after`; no extra tab, no dashboard.
-- **No new data.** Every number is a session or a model the app already knows.
-- **Official APIs only** (contract `1.15`): Sessions, Models, `Images.CreateSurface` and the plugin Store.
+- **No new stored data.** Counts and costs come from the sessions and models the app already has, and the Go allowance from the same local OpenCode server.
+- **Official APIs only** (contract `1.15`): Sessions, Models, Server (local only), `Images.CreateSurface` and the plugin Store.
 - **No network.** Preferences live in Rune's plugin store; nothing is sent anywhere.
 
 ## Feature tour
@@ -53,15 +53,15 @@ The page is native Settings. The preview is a miniature map of the real screen �
 on New session, the flank beside the number there — and it follows the theme, Depth, Separators and the
 background as you change them. The Style rows sit directly under it.
 
-### Twenty widgets, six slots
+### Twenty-two widgets, six slots
 
 ![Widgets](docs/images/widgets.png)
 
-Home has six slots and New session four. The picker offers twenty widgets — models, week, active days, spend,
+Home has six slots and New session four. The picker offers twenty-two widgets — models, week, active days, spend,
 activity grid, hour rhythm, tokens, streak, clock, recent sessions, context window, live pulse, session
-states, weekday, projects, today's timeline, month calendar, pace, model bars and spend bars — and `None`
-leaves a slot empty. Every card uses the same anatomy and the same width, so a mixed grid reads as one calm
-surface.
+states, weekday, projects, today's timeline, month calendar, pace, model bars, spend bars, Go allowance and Go
+limits — and `None` leaves a slot empty. Every card uses the same anatomy and the same width, so a mixed grid
+reads as one calm surface.
 
 ### Two themes over one layout
 
@@ -156,6 +156,7 @@ reload step.
 | Home block | `Sessions.List`, `Models.Get`, and the system clock and UTC offset |
 | Living field | `Images.CreateSurface` and `UpdateRgba`, coloured from the theme's tokens |
 | Tokens and spend | the server's per-day session stats, cached for 14 days |
+| Go allowance and limits | `GET /api/experimental/usage/limits` on the local server, read every 30 s while a visible Signal screen holds an Allowance or Limits widget (never otherwise) and kept as the last good reading |
 | Preferences | the plugin store `prefs`, validated by `prefs.js` |
 | Settings preview | the same render path as the real block, at a fraction of the size |
 
@@ -189,7 +190,7 @@ preferences in Rune's plugin store, and sends nothing anywhere. Full detail: [PR
 | `init.js` / `init.luau` | Window half: preferences, the animation driver, the two slots, the settings page and the two commands |
 | `signal.js` / `signal.luau` | The Home block and the New session screen: scan, hero, centre number, living backgrounds |
 | `settings.js` / `settings.luau` | Settings › Signal page and its live preview |
-| `widgets.js` / `widgets.luau` | The twenty widget blocks; each one is a `define({ ... })` with an id, an icon and a render |
+| `widgets.js` / `widgets.luau` | The twenty-two widget blocks; each one is a `define({ ... })` with an id, an icon and a render |
 | `prefs.js` / `prefs.luau` | Defaults, validation, colour names and motion list |
 | `utf8.js` | JavaScript only: byte lengths and cuts (Psychoscript has no `Buffer`) |
 | `locales/` | English and Spanish strings; add every new key to both files |

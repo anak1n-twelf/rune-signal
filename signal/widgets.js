@@ -17,9 +17,15 @@
 //               share a baseline) and one caption line. All cards are `cellW` wide, so the
 //               grid lines up whatever the mix.
 //   cellW       the card width in points; size wide bodies (lists, rails) to it
-//   dial(spec, value, sub, icon, title, caption)  a ready card with an instrument dial;
-//               spec = {kind:"arcs", values:[...]} or {kind:"ticks", ticks:30, filled:n, values:[n]}
+//   dial(spec, value, sub, icon, title, caption, dim?)  a ready card with an instrument dial;
+//               spec = {kind:"arcs", values:[...], alpha?} or {kind:"ticks", ticks:30, filled:n, values:[n]};
+//               dim (0..1) fades the reading when a source is stale
 //   statusDot(busy, size?)  the green-to-grey session square
+//   limits      the OpenCode Go allowance, already normalised in signal.js: {status, stale, windows[],
+//               tightest, remaining, arcs[], budgets[]}. status is "loading", "none" (no Go), "error"
+//               (no data) or "ready"; each window is {key, used, left, elapsed, limited, resetsAt,
+//               pace, runsOutAt, level}
+//   duration(ms)  a span as "2h 14m", "3d 4h", "45m" or "<1m"
 
 const ui = require("@opencode/ui");
 
@@ -730,6 +736,149 @@ define({
 			valign: "bottom",
 			body: ui.row({ w: k.cellW, justify: "between", h: 78, align: "end" }, bars),
 			caption: k.money(sum) + " " + k.t("widget.tokens.caption"),
+		});
+	},
+});
+
+// ── Go allowance ──────────────────────────────────────────────────────────────────────────
+
+// How much of the OpenCode Go allowance is left in the window that binds first: a limited one,
+// else the highest level, else the most used, else the one that resets soonest. The ring is the
+// three windows' headroom in one turn, and the caption is when that window resets.
+define({
+	id: "quota",
+	icon: "window-analytics",
+	title: "widget.quota.title",
+	render: (k) => {
+		const L = k.limits;
+		const title = k.t(k.widget.title);
+		if (L.status !== "ready") {
+			const key =
+				L.status === "loading" ? "widget.quota.loading" : L.status === "none" ? "widget.quota.none" : "widget.quota.error";
+			return k.card({ icon: k.widget.icon, title: title, body: k.caption(k.t(key)) });
+		}
+		const top = L.tightest;
+		const windowLabel = k.t("limits.window." + top.key);
+		const dim = L.stale ? 0.5 : 1;
+		const left = top.resetsAt - k.now;
+		const caption = top.limited
+			? k.t("widget.quota.limited", { window: windowLabel })
+			: left < 60000
+				? k.t("widget.quota.soon", { window: windowLabel })
+				: k.t("widget.quota.caption", { window: windowLabel, duration: k.duration(left) });
+		return k.dial(
+			{ kind: "arcs", values: L.arcs, alpha: dim },
+			String(L.remaining) + "%",
+			k.t("limits.left"),
+			k.widget.icon,
+			title,
+			caption,
+			dim,
+		);
+	},
+});
+
+// ── Go limits ─────────────────────────────────────────────────────────────────────────────
+
+// A 3 pt track with the used share filled and a hairline where the window's own pace sits.
+function paceBar(k, used, elapsed, limited, fade) {
+	const p = clamp(used, 0, 100);
+	const track = ui.row({ w: "full", h: 3, radius: 1, fill: "surface-3", clip: true }, [
+		ui.box({ h: 3, grow: Math.max(p, 0.0001), fill: limited ? "status-danger" : k.ink, opacity: 0.75 * fade }),
+		ui.box({ h: 3, grow: Math.max(100 - p, 0.0001) }),
+	]);
+	const children = [track];
+	if (!limited && elapsed > 0 && elapsed < 100) {
+		children.push(
+			ui.row({ pin: { left: 0, right: 0, top: 0 }, w: "full", h: 3 }, [
+				ui.box({ h: 3, grow: elapsed }),
+				ui.box({
+					w: 1,
+					h: 3,
+					fill: "text-strong",
+					opacity: fade,
+					help: k.t("limits.marker", { percent: Math.floor(elapsed + 0.5) }),
+				}),
+				ui.box({ h: 3, grow: 100 - elapsed }),
+			]),
+		);
+	}
+	return ui.box({ w: "full", h: 3 }, children);
+}
+
+function limitRow(k, w, fade) {
+	const limited = w.limited === true;
+	return ui.col({ w: k.cellW, gap: 4 }, [
+		ui.row({ w: "full", gap: 6, align: "center" }, [
+			k.label(k.t("limits.window." + w.key)),
+			ui.text(limited ? k.t("limits.limited") : k.t("limits.pace." + w.pace), {
+				size: 9,
+				mono: true,
+				color: limited ? "status-danger" : "text-faint",
+				noWrap: true,
+				truncate: true,
+				shrink: true,
+				minW: 0,
+			}),
+			ui.spacer({ grow: 1 }),
+			ui.text(String(Math.floor(w.used + 0.5)) + "%", {
+				size: 11,
+				mono: true,
+				tabular: true,
+				color: limited || w.level >= 2 ? "status-danger" : k.ink,
+				opacity: 0.8 * fade,
+				noWrap: true,
+			}),
+		]),
+		paceBar(k, w.used, w.elapsed, limited, fade),
+	]);
+}
+
+// Console budgets (`data.budgets[]`): one extra row, spent of limit (go-usage's report row).
+function budgetRow(k, b, fade) {
+	return ui.col({ w: k.cellW, gap: 4 }, [
+		ui.row({ w: "full", gap: 6, align: "center" }, [
+			ui.text(b.name, { size: 10, mono: true, color: "text-weak", noWrap: true, truncate: true, shrink: true, minW: 0 }),
+			ui.spacer({ grow: 1 }),
+			ui.text(k.money(b.spent) + " / " + k.money(b.limit), {
+				size: 9,
+				mono: true,
+				tabular: true,
+				color: k.ink,
+				opacity: 0.7 * fade,
+				noWrap: true,
+			}),
+		]),
+		paceBar(k, b.used, 0, false, fade),
+	]);
+}
+
+define({
+	id: "limits",
+	icon: "checklist",
+	title: "widget.limits.title",
+	render: (k) => {
+		const L = k.limits;
+		const title = k.t(k.widget.title);
+		if (L.status !== "ready") {
+			const key =
+				L.status === "loading" ? "widget.limits.loading" : L.status === "none" ? "widget.limits.none" : "widget.limits.error";
+			return k.card({ icon: k.widget.icon, title: title, body: k.caption(k.t(key)) });
+		}
+		const fade = L.stale ? 0.5 : 1;
+		const rows = [];
+		for (const w of L.windows) {
+			rows.push(limitRow(k, w, fade));
+		}
+		if (L.budgets.length > 0) {
+			rows.push(budgetRow(k, L.budgets[0], fade));
+		}
+		return k.card({
+			icon: k.widget.icon,
+			title: title,
+			valign: "top",
+			body: ui.col({ w: k.cellW, gap: 7 }, rows),
+			caption: k.t("widget.limits.caption"),
 		});
 	},
 });

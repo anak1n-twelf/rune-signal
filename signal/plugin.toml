@@ -1,7 +1,7 @@
 #:schema ../plugin.schema.json
 id = "signal"
 name = "Signal"
-version = "0.2.1"
+version = "0.3.0"
 contract = "1.15"
 description = "A minimal OpenCode-style Home: your activity, rhythm and usage at a glance, and a living dot-matrix field on New session. Official 1.15 APIs only."
 

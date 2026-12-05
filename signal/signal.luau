@@ -16,6 +16,7 @@ local Prefs = require("./prefs")
 local M = {}
 
 local DAY = 86400000
+local HOUR = 3600000
 local N = 84 -- 12 weeks of days kept for the grid
 
 local function parseHex(hex: string): (number, number, number)
@@ -162,6 +163,315 @@ function M.new(env: any)
 				task.wait(1)
 			end
 		end)
+	end
+
+	-- ── Go limits ───────────────────────────────────────────────────────────────────────────
+	-- The OpenCode Go allowance, read once for the whole plugin the way go-usage's store does it:
+	-- one request in flight, every 30 s while a visible Signal screen holds a quota or limits widget and none otherwise,
+	-- the last good reading kept (and marked stale) when a read fails, never a yield in render.
+	-- The endpoint is the local OpenCode server this plugin already talks to; no Http, no keys and
+	-- nothing leaves the machine. The arithmetic is go-usage's model: windowStart, viewWindow,
+	-- viewWindows, tightest, shownPercent and level.
+
+	local LIMITS_PATH = "/api/experimental/usage/limits"
+	local LIMITS_EVERY = 30000
+	local LIMIT_KEYS = { "rolling", "weekly", "monthly" }
+
+	state.limits = { info = nil, failed = false, updatedAt = 0 }
+	state.limitsBusy = false
+	state.limitsView = nil
+	state.limitsBucket = -1
+	state.limitsWanted = -math.huge
+
+	-- Luau does not hoist the two generic helpers signal.js keeps further down the file, so they
+	-- live here: a table read as a list (arrays and JSON objects alike) and the JS `str` (nil and
+	-- false read as "", everything else as tostring).
+	local function str(value: any): string
+		if value == nil or value == false then
+			return ""
+		end
+		return tostring(value)
+	end
+
+	local function listOf(value: any): { any }
+		if type(value) ~= "table" then
+			return {}
+		end
+		local out = {}
+		for _, item in value do
+			table.insert(out, item)
+		end
+		return out
+	end
+
+	local function daysInMonth(year: number, month: number): number
+		if month < 1 then
+			year -= 1
+			month += 12
+		end
+		local lengths = { 31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31 }
+		if month == 2 and ((year % 4 == 0 and year % 100 ~= 0) or year % 400 == 0) then
+			return 29
+		end
+		return lengths[month]
+	end
+
+	-- Days since the Unix epoch for a proleptic Gregorian date (Howard Hinnant's days_from_civil).
+	local function daysFromCivil(y: number, m: number, d: number): number
+		if m <= 2 then
+			y -= 1
+		end
+		local era = math.floor((if y >= 0 then y else y - 399) / 400)
+		local yoe = y - era * 400
+		local mp = (m + 9) % 12 -- Lua's % is already floored: it is the fmod signal.js spells out
+		local doy = math.floor((153 * mp + 2) / 5) + d - 1
+		local doe = yoe * 365 + math.floor(yoe / 4) - math.floor(yoe / 100) + doy
+		return era * 146097 + doe - 719468
+	end
+
+	-- When a window started: 5 hours or 7 days before its reset, one UTC calendar month for the
+	-- monthly one (clamped to the shorter month's last day).
+	local function limitStart(key: string, resetsAt: number): number
+		if key == "rolling" then
+			return resetsAt - 5 * HOUR
+		end
+		if key == "weekly" then
+			return resetsAt - 7 * DAY
+		end
+		local at = os.date("!*t", math.floor(resetsAt / 1000)) :: any
+		local year = at.year
+		local month = at.month - 1
+		if month < 1 then
+			year -= 1
+			month += 12
+		end
+		local day = math.min(at.day, daysInMonth(year, month))
+		return daysFromCivil(year, month, day) * DAY + resetsAt % DAY
+	end
+
+	-- One window with its pace: usage compared with how much of the window has passed.
+	local function windowView(key: string, meter: any, nowMs: number): any
+		local used = math.clamp(tonumber(meter.percent) or 0, 0, 100)
+		local reset = tonumber(meter.resetsAt)
+		local resetsAt = if reset ~= nil then reset else nowMs
+		local limited = meter.limited == true
+		local start = limitStart(key, resetsAt)
+		local length = math.max(1, resetsAt - start)
+		local elapsed = math.clamp(((nowMs - start) / length) * 100, 0, 100)
+		local delta = used - elapsed
+		local pace = if limited
+			then "limited"
+			elseif used < 1 then "idle"
+			elseif delta > 10 then "ahead"
+			elseif delta < -10 then "under"
+			else "even"
+		-- Projecting from the first sliver of a window is noise, so only project past 10% elapsed and 20% used.
+		local runsOutAt: number? = nil
+		if not limited and used >= 20 and used < 100 and elapsed >= 10 then
+			local perMs = used / math.max(1, nowMs - start)
+			local at = nowMs + (100 - used) / perMs
+			if at < resetsAt then
+				runsOutAt = at
+			end
+		end
+		local level = if limited or used >= 90 then 2 elseif used >= 75 or (runsOutAt ~= nil and used >= 50) then 1 else 0
+		return {
+			key = key,
+			used = used,
+			left = 100 - used,
+			elapsed = elapsed,
+			limited = limited,
+			resetsAt = resetsAt,
+			pace = pace,
+			runsOutAt = runsOutAt,
+			level = level,
+		}
+	end
+
+	-- The window that binds first: a limited one, else the highest level, else the most used, else
+	-- the one that runs out soonest.
+	local function tightestWindow(windows: { any }): any
+		local list = {}
+		for _, w in windows do
+			table.insert(list, w)
+		end
+		local function less(a: any, b: any): boolean
+			if a.limited ~= b.limited then
+				return a.limited == true
+			end
+			if a.level ~= b.level then
+				return a.level > b.level
+			end
+			if a.used ~= b.used then
+				return a.used > b.used
+			end
+			return (a.runsOutAt or math.huge) < (b.runsOutAt or math.huge)
+		end
+		table.sort(list, less)
+		return list[1]
+	end
+
+	-- Console budgets (`data.budgets[]`): label plus spent of limit, as go-usage's report row.
+	local function budgetViews(info: any): { any }
+		local out = {}
+		local budgets = if type(info) == "table" then info.budgets else nil
+		for _, b in listOf(budgets) do
+			if type(b) == "table" then
+				local limit = tonumber(b.limit) or 0
+				local spent = tonumber(b.spent) or 0
+				local used = if limit > 0 then math.clamp((spent / limit) * 100, 0, 100) else 0
+				local name = ""
+				if b.coverage == "all" then
+					local vendors = {}
+					for _, vendor in listOf(b.vendors) do
+						table.insert(vendors, str(vendor))
+					end
+					name = table.concat(vendors, ", ")
+				else
+					local names = {}
+					for _, model in listOf(b.models) do
+						if type(model) == "table" then
+							table.insert(names, str((model.name or model.modelID) or ""))
+						end
+					end
+					name = table.concat(names, ", ")
+				end
+				if name == "" then
+					name = "—"
+				end
+				table.insert(out, {
+					name = name,
+					spent = spent,
+					limit = limit,
+					used = used,
+					level = if used >= 90 then 2 elseif used >= 75 then 1 else 0,
+				})
+			end
+		end
+		return out
+	end
+
+	-- The reading the widgets draw, computed once and not per widget: the three windows with their
+	-- pace, the one that binds first, its remaining percentage and the budgets.
+	local function normalizeLimits(nowMs: number): any
+		local L = state.limits
+		local view: any = {
+			status = "loading",
+			stale = L.failed == true and type(L.info) == "table",
+			windows = {},
+			tightest = nil,
+			remaining = 0,
+			arcs = {},
+			budgets = {},
+			updatedAt = L.updatedAt,
+		}
+		local go = if type(L.info) == "table" then L.info.go else nil
+		if type(go) ~= "table" then
+			-- No reading yet is "loading"; a read that failed with nothing cached is "error"; a
+			-- server that answers without a Go entitlement is "none".
+			view.status = if type(L.info) == "table" then "none" elseif L.failed then "error" else "loading"
+			return view
+		end
+		for _, key in LIMIT_KEYS do
+			if type(go[key]) == "table" then
+				table.insert(view.windows, windowView(key, go[key], nowMs))
+			end
+		end
+		view.budgets = budgetViews(L.info)
+		if #view.windows == 0 then
+			view.status = "none"
+			return view
+		end
+		view.status = "ready"
+		local top = tightestWindow(view.windows)
+		view.tightest = top
+		-- shownPercent(tightest, "remaining"): a limited window is all used.
+		view.remaining = math.floor((if top.limited then 0 else math.clamp(top.left, 0, 100)) + 0.5)
+		-- Three arcs in one turn: each window's headroom, scaled together so a full ring means
+		-- fully fresh and an empty one means spent.
+		local sum = 0
+		local raw = {}
+		for _, w in view.windows do
+			local share = (if w.limited then 0 else math.clamp(w.left, 0, 100)) / 100
+			table.insert(raw, share)
+			sum += share
+		end
+		local scale = if sum > 1 then 1 / sum else 1
+		for _, share in raw do
+			table.insert(view.arcs, share * scale)
+		end
+		return view
+	end
+
+	-- Memoised on a 15 s bucket: pace and the reset timer move with the clock, but no render pays
+	-- for the window arithmetic twice inside one tick of it.
+	local function limitsFor(nowMs: number): any
+		local bucket = math.floor(nowMs / 15000)
+		if state.limitsView ~= nil and state.limitsBucket == bucket then
+			return state.limitsView
+		end
+		state.limitsView = normalizeLimits(nowMs)
+		state.limitsBucket = bucket
+		return state.limitsView
+	end
+
+	local function refreshLimits()
+		if not server or state.limitsBusy then
+			return
+		end
+		state.limitsBusy = true
+		local ok, res = pcall(server.RequestAsync, server, "GET", LIMITS_PATH)
+		state.limitsBusy = false
+		if state.disposed then
+			return
+		end
+		if ok and type(res) == "table" and res.ok == true and type(res.json) == "table" then
+			state.limits.info = res.json.data
+			state.limits.failed = false
+			state.limits.updatedAt = now()
+		else
+			-- Keep the last good reading; `stale` dims both cards until a read succeeds again.
+			state.limits.failed = true
+			if state.limits.updatedAt == 0 then
+				state.limits.updatedAt = now()
+			end
+		end
+		state.limitsView = nil
+		changed:Fire()
+	end
+
+	if server then
+		task.spawn(function()
+			local lastAt = -math.huge
+			while not state.disposed do
+				local t0 = now()
+				-- Only a render that drew a Go widget asks for a reading, so nothing is read for users who never pick one.
+				local wanted = t0 - state.limitsWanted < 1500
+				if wanted and t0 - lastAt > LIMITS_EVERY then
+					lastAt = t0
+					refreshLimits()
+				end
+				task.wait(1)
+			end
+		end)
+	end
+
+	-- "3h 12m", "2d 4h", "45m", "<1m".
+	local function duration(ms: number): string
+		if ms < 60000 then
+			return "<1m"
+		end
+		local minutes = math.floor(ms / 60000 + 0.5)
+		local days = math.floor(minutes / 1440)
+		local hours = math.floor((minutes % 1440) / 60)
+		local mins = minutes % 60
+		if days > 0 then
+			return (if hours > 0 then tostring(days) .. "d " .. tostring(hours) .. "h" else tostring(days) .. "d")
+		end
+		if hours > 0 then
+			return (if mins > 0 then tostring(hours) .. "h " .. tostring(mins) .. "m" else tostring(hours) .. "h")
+		end
+		return tostring(mins) .. "m"
 	end
 
 	-- One scan of root sessions, cached for a second.
@@ -532,7 +842,9 @@ function M.new(env: any)
 			return nil
 		end
 		local ir, ig, ib = inkRgb()
-		local parts = { string.format("%d,%d,%d", ir, ig, ib), spec.kind }
+		-- `alpha` fades the whole reading, for a stale source.
+		local shade = math.clamp(tonumber(spec.alpha) or 1, 0, 1)
+		local parts = { string.format("%d,%d,%d", ir, ig, ib), spec.kind, string.format("%.2f", shade) }
 		for _, v in spec.values do
 			table.insert(parts, string.format("%.3f", v))
 		end
@@ -551,7 +863,7 @@ function M.new(env: any)
 			for i, v in spec.values do
 				if v > 0 then
 					local gap = if #spec.values > 1 then 0.014 else 0
-					table.insert(spans, { from = acc + gap / 2, to = acc + v - gap / 2, a = math.max(70, 255 - (i - 1) * 55) })
+					table.insert(spans, { from = acc + gap / 2, to = acc + v - gap / 2, a = math.max(70, 255 - (i - 1) * 55) * shade })
 				end
 				acc += v
 			end
@@ -674,7 +986,8 @@ function M.new(env: any)
 		})
 	end
 
-	local function dialBlock(key: string, spec: any, value: string, sub: string, icon: string, title: string, caption: string): any
+	local function dialBlock(key: string, spec: any, value: string, sub: string, icon: string, title: string, caption: string, dim: number?): any
+		local fade = dim or 1
 		local id = dial(key, spec)
 		local face = {}
 		if id then
@@ -687,10 +1000,10 @@ function M.new(env: any)
 				mono = true,
 				tabular = true,
 				color = INK,
-				opacity = 0.8,
+				opacity = 0.8 * fade,
 				noWrap = true,
 			}),
-			ui.text(sub, { size = 9, mono = true, color = "text-muted", noWrap = true }),
+			ui.text(sub, { size = 9, mono = true, color = "text-muted", opacity = fade, noWrap = true }),
 		}))
 		return card({ icon = icon, title = title, body = ui.box({ w = DIAL_PT, h = DIAL_PT }, face), caption = caption })
 	end
@@ -1739,6 +2052,9 @@ function M.new(env: any)
 		for i = 1, Prefs.SLOTS[screen] do
 			local def = Widgets.byId[p[screen .. "W" .. i]]
 			if def then
+				if def.id == "quota" or def.id == "limits" then
+					state.limitsWanted = now()
+				end
 				table.insert(out, def)
 			end
 		end
@@ -1761,6 +2077,8 @@ function M.new(env: any)
 			compact = compact,
 			money = money,
 			delta = delta,
+			duration = duration,
+			limits = limitsFor(nowMs),
 			label = label,
 			iconLabel = iconLabel,
 			caption = caption,
@@ -1783,8 +2101,8 @@ function M.new(env: any)
 				lineHeight = (size or 40) + 6,
 			})
 		end
-		kit.dial = function(spec: any, value: string, sub: string, icon: string, title: string, cap: string): any
-			return dialBlock(kit.key, spec, value, sub, icon, title, cap)
+		kit.dial = function(spec: any, value: string, sub: string, icon: string, title: string, cap: string, dim: number?): any
+			return dialBlock(kit.key, spec, value, sub, icon, title, cap, dim)
 		end
 		kit.statusDot = function(busy: boolean, size: number?): any
 			return statusDot(p, busy, size or 6, false, still)

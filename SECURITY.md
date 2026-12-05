@@ -11,10 +11,15 @@ uses the services the host hands a plugin.
   rhythm, the hourly histogram, the project names taken from each session's directory, the model split, the context in
   use and the recent-activity list from them.
 - **Models.** `Models.Get(provider, model)` is called for the display name of a model and for its context limit.
-- **The local server.** Signal makes exactly one kind of request, through the host's `Server` service:
-  `GET /api/experimental/session/stats?from=<ms>&to=<ms>&tools=none`, for the last 14 days. It reads the per-day
-  `data.models[].tokens` and `.cost` totals for the token ledger. Today's figure is fetched again every 15 s while a
-  Signal screen is visible or right after a session stops thinking, and every 120 s otherwise.
+- **The local server.** Signal makes two kinds of request, both through the host's `Server` service and both to the
+  local OpenCode server:
+  - `GET /api/experimental/session/stats?from=<ms>&to=<ms>&tools=none`, for the last 14 days. It reads the per-day
+    `data.models[].tokens` and `.cost` totals for the token ledger. Today's figure is fetched again every 15 s while a
+    Signal screen is visible or right after a session stops thinking, and every 120 s otherwise.
+  - `GET /api/experimental/usage/limits`, for the Go Allowance and Go limits widgets. One request at a time, every
+    30 s while a visible Signal screen holds one of those widgets, and not at all otherwise. Only the Go windows' used percentage, their
+    reset time, whether a window is `limited`, and the Console `budgets` entries (spent and limit) are read. The last
+    good answer is kept in memory and marked stale when a read fails.
 - **Preferences.** A plugin Store named `prefs`, declared in `signal/plugin.toml`, holding the settings object described
   in `signal/PRIVACY.md`.
 - **Host state.** Theme colours (`Theme.Resolve`), the clock and UTC offset (`System.Now`, `System.UtcOffset`), the
@@ -23,9 +28,10 @@ uses the services the host hands a plugin.
 
 ## What it does not do
 
-Signal opens no files, writes no files and runs no shell or PowerShell. It makes no network request of its own beyond
-the local OpenCode server endpoint above, and it sends no sessions, prompts, titles, paths or settings anywhere. It
-does not call a model provider and it adds nothing to a session transcript.
+Signal opens no files, writes no files and runs no shell or PowerShell. It makes no network request of its own
+beyond the two local OpenCode server endpoints above (it never uses the host's `Http` service), and it sends no
+sessions, prompts, titles, paths, allowance figures or settings anywhere. It does not call a model provider and it
+adds nothing to a session transcript.
 
 Review the source before you install it. Do not install it into the application directory, and do not enable it both
 from the profile and from `--plugin-dir`.
