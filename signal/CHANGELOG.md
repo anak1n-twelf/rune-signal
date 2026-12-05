@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.3.1 - 2026-12-05
+
+- **New `Hourly` widget: the five-hour window as a history.** Twenty 15-minute bars of the 5-hour
+  window's used share, the latest reading in each bar, with the current percentage in the caption. It reads the
+  same endpoint as Limits, no new request and no keys. The endpoint only gives the present reading, so Signal
+  keeps its own readings of the window while a Go card is on screen: the bars fill in over time, and a bar with
+  no reading stays a hairline. Opt-in like the others.
+- **`Allowance` is removed.** It was the 0.3.0 dial of the binding window and was not what was needed; Limits
+  and Hourly replace it.
+- Only the JavaScript tree was checked in the app; the `.luau` mirror carries the same edits.
+
 ## 0.3.0 - 2026-12-04
 
 - **Two new opt-in widgets for the OpenCode Go allowance.** `Allowance` shows the remaining percentage of the

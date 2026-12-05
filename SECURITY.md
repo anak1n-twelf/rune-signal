@@ -16,7 +16,7 @@ uses the services the host hands a plugin.
   - `GET /api/experimental/session/stats?from=<ms>&to=<ms>&tools=none`, for the last 14 days. It reads the per-day
     `data.models[].tokens` and `.cost` totals for the token ledger. Today's figure is fetched again every 15 s while a
     Signal screen is visible or right after a session stops thinking, and every 120 s otherwise.
-  - `GET /api/experimental/usage/limits`, for the Go Allowance and Go limits widgets. One request at a time, every
+  - `GET /api/experimental/usage/limits`, for the Go limits and 5-hour history widgets. One request at a time, every
     30 s while a visible Signal screen holds one of those widgets, and not at all otherwise. Only the Go windows' used percentage, their
     reset time, whether a window is `limited`, and the Console `budgets` entries (spent and limit) are read. The last
     good answer is kept in memory and marked stale when a read fails.
@@ -30,7 +30,7 @@ uses the services the host hands a plugin.
 
 Signal opens no files, writes no files and runs no shell or PowerShell. It makes no network request of its own
 beyond the two local OpenCode server endpoints above (it never uses the host's `Http` service), and it sends no
-sessions, prompts, titles, paths, allowance figures or settings anywhere. It does not call a model provider and it
+sessions, prompts, titles, paths, limit figures or settings anywhere. It does not call a model provider and it
 adds nothing to a session transcript.
 
 Review the source before you install it. Do not install it into the application directory, and do not enable it both

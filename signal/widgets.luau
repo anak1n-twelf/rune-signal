@@ -24,7 +24,7 @@
 --               spec = {kind="arcs", values={...}, alpha=?} or {kind="ticks", ticks=30, filled=n, values={n}};
 --               dim (0..1) fades the reading when a source is stale
 --   statusDot(busy, size?)  the green-to-grey session square
---   limits      the OpenCode Go allowance, already normalised in signal.luau: {status, stale, windows[],
+--   limits      the OpenCode Go allowance, already normalised in signal.luau: {status, stale, windows[], hourly,
 --               tightest, remaining, arcs[], budgets[]}. status is "loading", "none" (no Go), "error"
 --               (no data) or "ready"; each window is {key, used, left, elapsed, limited, resetsAt,
 --               pace, runsOutAt, level}
@@ -702,45 +702,6 @@ define({
 	end,
 })
 
--- ── Go allowance ──────────────────────────────────────────────────────────────────────────
-
--- How much of the OpenCode Go allowance is left in the window that binds first: a limited one,
--- else the highest level, else the most used, else the one that resets soonest. The ring is the
--- three windows' headroom in one turn, and the caption is when that window resets.
-define({
-	id = "quota",
-	icon = "window-analytics",
-	title = "widget.quota.title",
-	render = function(k: any): any
-		local L = k.limits
-		local title = k.t(k.widget.title)
-		if L.status ~= "ready" then
-			local key = if L.status == "loading"
-				then "widget.quota.loading"
-				elseif L.status == "none" then "widget.quota.none"
-				else "widget.quota.error"
-			return k.card({ icon = k.widget.icon, title = title, body = k.caption(k.t(key)) })
-		end
-		local top = L.tightest
-		local windowLabel = k.t("limits.window." .. top.key)
-		local dim = if L.stale then 0.5 else 1
-		local left = top.resetsAt - k.now
-		local caption = if top.limited
-			then k.t("widget.quota.limited", { window = windowLabel })
-			elseif left < 60000 then k.t("widget.quota.soon", { window = windowLabel })
-			else k.t("widget.quota.caption", { window = windowLabel, duration = k.duration(left) })
-		return k.dial(
-			{ kind = "arcs", values = L.arcs, alpha = dim },
-			tostring(L.remaining) .. "%",
-			k.t("limits.left"),
-			k.widget.icon,
-			title,
-			caption,
-			dim
-		)
-	end,
-})
-
 -- ── Go limits ─────────────────────────────────────────────────────────────────────────────
 
 -- A 3 pt track with the used share filled and a hairline where the window's own pace sits.
@@ -842,6 +803,58 @@ define({
 			valign = "top",
 			body = ui.col({ w = k.cellW, gap = 7 }, rows),
 			caption = k.t("widget.limits.caption"),
+		})
+	end,
+})
+
+-- ── Five-hour history ─────────────────────────────────────────────────────────────────────
+
+-- One bar: a column of the bar's track with the used share filled from the bottom. A missing
+-- reading leaves a hairline so the gap still reads as time passing.
+local function hourBar(k: any, used: number?, fade: number): any
+	if used == nil then
+		return ui.col({ grow = 1, h = 56 }, {
+			ui.box({ grow = 100 }),
+			ui.box({ h = 1, fill = "surface-3" }),
+		})
+	end
+	local p = math.clamp(used, 0, 100)
+	local hot = p >= 90
+	return ui.col({ grow = 1, h = 56 }, {
+		ui.box({ grow = math.max(100 - p, 0.0001) }),
+		ui.box({ grow = math.max(p, 0.0001), fill = if hot then "status-danger" else k.ink, opacity = 0.75 * fade, radius = 1 }),
+	})
+end
+
+define({
+	id = "hourly",
+	icon = "outline-rotate-clockwise",
+	title = "widget.hourly.title",
+	render = function(k: any): any
+		local L = k.limits
+		local title = k.t(k.widget.title)
+		if L.status ~= "ready" then
+			local key = if L.status == "loading"
+				then "widget.hourly.loading"
+				elseif L.status == "none" then "widget.hourly.none"
+				else "widget.hourly.error"
+			return k.card({ icon = k.widget.icon, title = title, body = k.caption(k.t(key)) })
+		end
+		local fade = if L.stale then 0.5 else 1
+		local H = L.hourly
+		if H.current == nil then
+			return k.card({ icon = k.widget.icon, title = title, body = k.caption(k.t("widget.hourly.collecting")) })
+		end
+		local bars = {}
+		for i = 1, 20 do
+			table.insert(bars, hourBar(k, H.buckets[i], fade))
+		end
+		return k.card({
+			icon = k.widget.icon,
+			title = title,
+			valign = "top",
+			body = ui.row({ w = k.cellW, gap = 2 }, bars),
+			caption = k.t("widget.hourly.caption", { percent = tostring(math.floor(H.current + 0.5)) }),
 		})
 	end,
 })

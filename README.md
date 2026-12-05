@@ -22,7 +22,7 @@ living field under the composer of a new session. It is a layer, not a second ho
 extra tab, no dashboard.
 
 - **Two slots.** `home.main` and `new-session.composer.after`; the rest of the shell is untouched.
-- **No new stored data.** Counts and costs come from the sessions and models the app already has, and the Go allowance from the same local OpenCode server.
+- **No new stored data.** Counts and costs come from the sessions and models the app already has, and the Go limits from the same local OpenCode server.
 - **No network.** Preferences live in Rune's plugin store; nothing is sent anywhere.
 - **Official APIs only.** Sessions, Models, Server (local only), `Images.CreateSurface` and the plugin Store (contract `1.15`).
 
@@ -54,8 +54,7 @@ asks for reduced motion.
 
 Home has six slots and New session four. The picker offers twenty-two widgets — models, week, active days, spend,
 activity grid, hour rhythm, tokens, streak, clock, recent sessions, context window, live pulse, session
-states, weekday, projects, today's timeline, month calendar, pace, model bars, spend bars, Go allowance and Go
-limits — and `None` leaves a slot empty. Every card shares one anatomy and one width, so a mixed grid reads as
+states, weekday, projects, today's timeline, month calendar, pace, model bars, spend bars, Go limits and the 5-hour history — and `None` leaves a slot empty. Every card shares one anatomy and one width, so a mixed grid reads as
 one calm surface.
 
 ### Two themes over one layout
@@ -154,7 +153,7 @@ reload step.
 - [Security](SECURITY.md) — how to report a vulnerability.
 - [Contributing](CONTRIBUTING.md) — locales, the two trees and the test plan.
 - [Code of conduct](CODE_OF_CONDUCT.md).
-- [Changelog](signal/CHANGELOG.md) — 0.3.0, the Go allowance and Go limits widgets; 0.2.1, the perf pass on
+- [Changelog](signal/CHANGELOG.md) — 0.3.1, the 5-hour history widget; 0.3.0, the Go limits widgets; 0.2.1, the perf pass on
   the living field; 0.2.0, the settings preview and the themes; 0.1.0, the first release.
 
 ## Development

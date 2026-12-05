@@ -20,7 +20,7 @@ tiene y los dibuja con sus propios tokens de tipo y color, así que parece parte
 atornillado encima.
 
 - **Dos slots.** `home.main` y `new-session.composer.after`; sin pestañas extra ni dashboard.
-- **Ningún dato nuevo guardado.** Los conteos y costes salen de las sesiones y modelos que la app ya tiene, y la cuota de Go del mismo servidor local de OpenCode.
+- **Ningún dato nuevo guardado.** Los conteos y costes salen de las sesiones y modelos que la app ya tiene, y los límites de Go del mismo servidor local de OpenCode.
 - **Solo APIs oficiales** (contrato `1.15`): Sessions, Models, Server (solo local), `Images.CreateSurface` y el Store del plugin.
 - **Sin red.** Las preferencias viven en el store de plugins de Rune; no se envía nada a ningún sitio.
 
@@ -61,7 +61,7 @@ mientras los cambias. Las filas de Style están justo debajo.
 Home tiene seis slots y New session cuatro. El selector ofrece veintidós widgets — models, week, días activos,
 gasto, cuadrícula de actividad, ritmo por hora, tokens, racha, reloj, sesiones recientes, ventana de contexto,
 pulso en vivo, estados de sesión, día de la semana, proyectos, línea de hoy, calendario del mes, ritmo diario,
-barras de modelos, barras de gasto, cuota de Go y límites de Go — y `None` deja un slot vacío. Cada tarjeta
+barras de modelos, barras de gasto, límites de Go e historial de 5 h — y `None` deja un slot vacío. Cada tarjeta
 usa la misma anatomía y el mismo ancho, así que una rejilla mixta se lee como una sola superficie tranquila.
 
 ### Dos temas sobre un mismo diseño
@@ -155,7 +155,7 @@ indica el paso de recarga.
 | Bloque de Home | `Sessions.List`, `Models.Get` y el reloj y el desfase UTC del sistema |
 | Campo vivo | `Images.CreateSurface` y `UpdateRgba`, coloreados con los tokens del tema |
 | Tokens y gasto | las estadísticas diarias de sesiones del servidor, en caché de 14 días |
-| Cuota y límites de Go | `GET /api/experimental/usage/limits` en el servidor local, leído cada 30 s mientras una pantalla de Signal visible tenga un widget Allowance o Limits (nunca si no) y guardado como última lectura buena |
+| Límites de Go e historial de 5 h | `GET /api/experimental/usage/limits` en el servidor local, leído cada 30 s mientras una pantalla de Signal visible tenga un widget Límites o Historial de 5 h (nunca si no) y guardado como última lectura buena; el historial solo contiene lecturas que Signal ha tomado él mismo |
 | Preferencias | el store `prefs` del plugin, validado por `prefs.js` |
 | Vista previa | el mismo camino de render que el bloque real, a una fracción del tamaño |
 

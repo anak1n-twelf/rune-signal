@@ -18,8 +18,8 @@ copy of its own.
   visible or right after a session stops thinking, and every 120 s otherwise. Only the token and cost totals in the
   response are used.
 - **The local server, for the Go allowance.** The second, through the same `Server` service, is
-  `GET /api/experimental/usage/limits` to the same local server, every 30 s while a visible Signal screen holds an Allowance
-  or Limits widget, and not at all otherwise. It is one request at a time, and the last good answer is kept (dimmed) if a read fails. Only the Go
+  `GET /api/experimental/usage/limits` to the same local server, every 30 s while a visible Signal screen holds a Limits
+  or Hourly widget, and not at all otherwise. It is one request at a time, and the last good answer is kept (dimmed) if a read fails. Only the Go
   windows' used percentage (`go.<window>.percent`), when they reset (`resetsAt`), whether they are `limited`, and the
   Console `budgets` list (spent, limit and the vendor or model names that label a budget) are used. Nothing outside
   those fields is used, and none of it is written to disk.

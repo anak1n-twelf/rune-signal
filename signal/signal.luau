@@ -167,7 +167,7 @@ function M.new(env: any)
 
 	-- ── Go limits ───────────────────────────────────────────────────────────────────────────
 	-- The OpenCode Go allowance, read once for the whole plugin the way go-usage's store does it:
-	-- one request in flight, every 30 s while a visible Signal screen holds a quota or limits widget and none otherwise,
+	-- one request in flight, every 30 s while a visible Signal screen holds a limits or hourly widget and none otherwise,
 	-- the last good reading kept (and marked stale) when a read fails, never a yield in render.
 	-- The endpoint is the local OpenCode server this plugin already talks to; no Http, no keys and
 	-- nothing leaves the machine. The arithmetic is go-usage's model: windowStart, viewWindow,
@@ -182,6 +182,11 @@ function M.new(env: any)
 	state.limitsView = nil
 	state.limitsBucket = -1
 	state.limitsWanted = -math.huge
+	-- Our own readings of the five-hour window, newest last: the endpoint only gives the current
+	-- reading, so the Hourly widget draws the history this plugin has sampled while it was on screen.
+	state.hourHist = {}
+	local HOUR_BUCKETS = 20 -- 20 bars of 15 minutes over the five hours
+	local BUCKET_MS = 15 * 60000
 
 	-- Luau does not hoist the two generic helpers signal.js keeps further down the file, so they
 	-- live here: a table read as a list (arrays and JSON objects alike) and the JS `str` (nil and
@@ -351,6 +356,38 @@ function M.new(env: any)
 		return out
 	end
 
+	-- The five-hour window as 20 bars: each 15-minute bucket takes the latest reading in it, or nil
+	-- when this plugin has not sampled that stretch. Newest bar last.
+	local function hourlyView(nowMs: number): any
+		local buckets = {}
+		local current = nil
+		for _, p in state.hourHist do
+			local age = nowMs - p.t
+			if age >= 0 and age < 5 * HOUR then
+				local index = HOUR_BUCKETS - math.floor(age / BUCKET_MS)
+				if index >= 1 and index <= HOUR_BUCKETS then
+					buckets[index] = p.used
+				end
+				current = p.used
+			end
+		end
+		return { buckets = buckets, current = current, samples = #state.hourHist }
+	end
+
+	-- Keep one reading per refresh of the five-hour window, and forget the ones older than five hours.
+	local function recordHour(data: any, nowMs: number)
+		local go = if type(data) == "table" then data.go else nil
+		local rolling = if type(go) == "table" then go.rolling else nil
+		if type(rolling) ~= "table" then
+			return
+		end
+		local used = math.clamp(tonumber(rolling.percent) or 0, 0, 100)
+		table.insert(state.hourHist, { t = nowMs, used = used })
+		while #state.hourHist > 0 and nowMs - state.hourHist[1].t >= 5 * HOUR do
+			table.remove(state.hourHist, 1)
+		end
+	end
+
 	-- The reading the widgets draw, computed once and not per widget: the three windows with their
 	-- pace, the one that binds first, its remaining percentage and the budgets.
 	local function normalizeLimits(nowMs: number): any
@@ -378,6 +415,7 @@ function M.new(env: any)
 			end
 		end
 		view.budgets = budgetViews(L.info)
+		view.hourly = hourlyView(nowMs)
 		if #view.windows == 0 then
 			view.status = "none"
 			return view
@@ -429,6 +467,7 @@ function M.new(env: any)
 			state.limits.info = res.json.data
 			state.limits.failed = false
 			state.limits.updatedAt = now()
+			recordHour(res.json.data, state.limits.updatedAt)
 		else
 			-- Keep the last good reading; `stale` dims both cards until a read succeeds again.
 			state.limits.failed = true
@@ -2052,7 +2091,7 @@ function M.new(env: any)
 		for i = 1, Prefs.SLOTS[screen] do
 			local def = Widgets.byId[p[screen .. "W" .. i]]
 			if def then
-				if def.id == "quota" or def.id == "limits" then
+				if def.id == "limits" or def.id == "hourly" then
 					state.limitsWanted = now()
 				end
 				table.insert(out, def)

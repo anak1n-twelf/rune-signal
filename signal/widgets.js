@@ -22,9 +22,10 @@
 //               dim (0..1) fades the reading when a source is stale
 //   statusDot(busy, size?)  the green-to-grey session square
 //   limits      the OpenCode Go allowance, already normalised in signal.js: {status, stale, windows[],
-//               tightest, remaining, arcs[], budgets[]}. status is "loading", "none" (no Go), "error"
+//               tightest, remaining, arcs[], budgets[], hourly}. status is "loading", "none" (no Go), "error"
 //               (no data) or "ready"; each window is {key, used, left, elapsed, limited, resetsAt,
-//               pace, runsOutAt, level}
+//               pace, runsOutAt, level}; hourly is {buckets[20] (used % or null), current, samples}
+//               sampled by this plugin, so it starts empty
 //   duration(ms)  a span as "2h 14m", "3d 4h", "45m" or "<1m"
 
 const ui = require("@opencode/ui");
@@ -740,44 +741,6 @@ define({
 	},
 });
 
-// ── Go allowance ──────────────────────────────────────────────────────────────────────────
-
-// How much of the OpenCode Go allowance is left in the window that binds first: a limited one,
-// else the highest level, else the most used, else the one that resets soonest. The ring is the
-// three windows' headroom in one turn, and the caption is when that window resets.
-define({
-	id: "quota",
-	icon: "window-analytics",
-	title: "widget.quota.title",
-	render: (k) => {
-		const L = k.limits;
-		const title = k.t(k.widget.title);
-		if (L.status !== "ready") {
-			const key =
-				L.status === "loading" ? "widget.quota.loading" : L.status === "none" ? "widget.quota.none" : "widget.quota.error";
-			return k.card({ icon: k.widget.icon, title: title, body: k.caption(k.t(key)) });
-		}
-		const top = L.tightest;
-		const windowLabel = k.t("limits.window." + top.key);
-		const dim = L.stale ? 0.5 : 1;
-		const left = top.resetsAt - k.now;
-		const caption = top.limited
-			? k.t("widget.quota.limited", { window: windowLabel })
-			: left < 60000
-				? k.t("widget.quota.soon", { window: windowLabel })
-				: k.t("widget.quota.caption", { window: windowLabel, duration: k.duration(left) });
-		return k.dial(
-			{ kind: "arcs", values: L.arcs, alpha: dim },
-			String(L.remaining) + "%",
-			k.t("limits.left"),
-			k.widget.icon,
-			title,
-			caption,
-			dim,
-		);
-	},
-});
-
 // ── Go limits ─────────────────────────────────────────────────────────────────────────────
 
 // A 3 pt track with the used share filled and a hairline where the window's own pace sits.
@@ -879,6 +842,53 @@ define({
 			valign: "top",
 			body: ui.col({ w: k.cellW, gap: 7 }, rows),
 			caption: k.t("widget.limits.caption"),
+		});
+	},
+});
+
+// ── Five-hour history ─────────────────────────────────────────────────────────────────────
+
+// One bar: a column of the bar's track with the used share filled from the bottom. A missing
+// reading leaves a hairline so the gap still reads as time passing.
+function hourBar(k, used, fade) {
+	if (used === null) {
+		return ui.col({ grow: 1, h: 56 }, [ui.box({ grow: 100 }), ui.box({ h: 1, fill: "surface-3" })]);
+	}
+	const p = clamp(used, 0, 100);
+	const hot = p >= 90;
+	return ui.col({ grow: 1, h: 56 }, [
+		ui.box({ grow: Math.max(100 - p, 0.0001) }),
+		ui.box({ grow: Math.max(p, 0.0001), fill: hot ? "status-danger" : k.ink, opacity: 0.75 * fade, radius: 1 }),
+	]);
+}
+
+define({
+	id: "hourly",
+	icon: "outline-rotate-clockwise",
+	title: "widget.hourly.title",
+	render: (k) => {
+		const L = k.limits;
+		const title = k.t(k.widget.title);
+		if (L.status !== "ready") {
+			const key =
+				L.status === "loading" ? "widget.hourly.loading" : L.status === "none" ? "widget.hourly.none" : "widget.hourly.error";
+			return k.card({ icon: k.widget.icon, title: title, body: k.caption(k.t(key)) });
+		}
+		const fade = L.stale ? 0.5 : 1;
+		const H = L.hourly;
+		if (H.current === null) {
+			return k.card({ icon: k.widget.icon, title: title, body: k.caption(k.t("widget.hourly.collecting")) });
+		}
+		const bars = [];
+		for (const used of H.buckets) {
+			bars.push(hourBar(k, used, fade));
+		}
+		return k.card({
+			icon: k.widget.icon,
+			title: title,
+			valign: "top",
+			body: ui.row({ w: k.cellW, gap: 2 }, bars),
+			caption: k.t("widget.hourly.caption", { percent: String(Math.floor(H.current + 0.5)) }),
 		});
 	},
 });

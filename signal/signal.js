@@ -302,7 +302,12 @@ function newSignal(env) {
 	state.limitsBusy = false;
 	state.limitsView = null;
 	state.limitsBucket = -1;
-	state.limitsWanted = -Infinity; // the last render that drew a quota or limits widget
+	state.limitsWanted = -Infinity; // the last render that drew a quota, limits or hourly widget
+	// Our own readings of the five-hour window, newest last: the endpoint only gives the current
+	// reading, so the Hourly widget draws the history this plugin has sampled while it was on screen.
+	state.hourHist = [];
+	const HOUR_BUCKETS = 20; // 20 bars of 15 minutes over the five hours
+	const BUCKET_MS = 15 * 60000;
 
 	function daysInMonth(year, month) {
 		if (month < 1) {
@@ -453,6 +458,7 @@ function newSignal(env) {
 			}
 		}
 		view.budgets = budgetViews(L.info);
+		view.hourly = hourlyView(nowMs);
 		if (view.windows.length === 0) {
 			view.status = "none";
 			return view;
@@ -476,6 +482,42 @@ function newSignal(env) {
 			view.arcs.push(share * scale);
 		}
 		return view;
+	}
+
+	// The five-hour window as 20 bars: each 15-minute bucket takes the latest reading in it, or null
+	// when this plugin has not sampled that stretch. Newest bar last.
+	function hourlyView(nowMs) {
+		const buckets = [];
+		for (let i = 0; i < HOUR_BUCKETS; i++) {
+			buckets.push(null);
+		}
+		let current = null;
+		for (const p of state.hourHist) {
+			const age = nowMs - p.t;
+			if (age < 0 || age >= 5 * HOUR) {
+				continue;
+			}
+			const index = HOUR_BUCKETS - 1 - Math.floor(age / BUCKET_MS);
+			if (index >= 0 && index < HOUR_BUCKETS) {
+				buckets[index] = p.used;
+			}
+			current = p.used;
+		}
+		return { buckets: buckets, current: current, samples: state.hourHist.length };
+	}
+
+	// Keep one reading per refresh of the five-hour window, and forget the ones older than five hours.
+	function recordHour(data, nowMs) {
+		const go = isTable(data) ? data.go : undefined;
+		const rolling = isTable(go) ? go.rolling : undefined;
+		if (!isTable(rolling)) {
+			return;
+		}
+		const used = clamp(tonumber(rolling.percent) ?? 0, 0, 100);
+		state.hourHist.push({ t: nowMs, used: used });
+		while (state.hourHist.length > 0 && nowMs - state.hourHist[0].t >= 5 * HOUR) {
+			state.hourHist.shift();
+		}
 	}
 
 	// Memoised on a 15 s bucket: pace and the reset timer move with the clock, but no render pays
@@ -510,6 +552,7 @@ function newSignal(env) {
 			state.limits.info = res.json.data;
 			state.limits.failed = false;
 			state.limits.updatedAt = now();
+			recordHour(res.json.data, state.limits.updatedAt);
 		} else {
 			// Keep the last good reading; `stale` dims both cards until a read succeeds again.
 			state.limits.failed = true;
@@ -2260,7 +2303,7 @@ function newSignal(env) {
 		for (let i = 1; i <= Prefs.SLOTS[screen]; i++) {
 			const def = Widgets.byId[p[screen + "W" + i]];
 			if (def) {
-				if (def.id === "quota" || def.id === "limits") {
+				if (def.id === "limits" || def.id === "hourly") {
 					state.limitsWanted = now();
 				}
 				out.push(def);

@@ -20,7 +20,7 @@ draws them with the app's own type and colour tokens, so it looks like part of t
 bolted onto it.
 
 - **Two screen slots.** `home.main` and `new-session.composer.after`; no extra tab, no dashboard.
-- **No new stored data.** Counts and costs come from the sessions and models the app already has, and the Go allowance from the same local OpenCode server.
+- **No new stored data.** Counts and costs come from the sessions and models the app already has, and the Go limits from the same local OpenCode server.
 - **Official APIs only** (contract `1.15`): Sessions, Models, Server (local only), `Images.CreateSurface` and the plugin Store.
 - **No network.** Preferences live in Rune's plugin store; nothing is sent anywhere.
 
@@ -59,8 +59,7 @@ background as you change them. The Style rows sit directly under it.
 
 Home has six slots and New session four. The picker offers twenty-two widgets — models, week, active days, spend,
 activity grid, hour rhythm, tokens, streak, clock, recent sessions, context window, live pulse, session
-states, weekday, projects, today's timeline, month calendar, pace, model bars, spend bars, Go allowance and Go
-limits — and `None` leaves a slot empty. Every card uses the same anatomy and the same width, so a mixed grid
+states, weekday, projects, today's timeline, month calendar, pace, model bars, spend bars, Go limits and the 5-hour history — and `None` leaves a slot empty. Every card uses the same anatomy and the same width, so a mixed grid
 reads as one calm surface.
 
 ### Two themes over one layout
@@ -156,7 +155,7 @@ reload step.
 | Home block | `Sessions.List`, `Models.Get`, and the system clock and UTC offset |
 | Living field | `Images.CreateSurface` and `UpdateRgba`, coloured from the theme's tokens |
 | Tokens and spend | the server's per-day session stats, cached for 14 days |
-| Go allowance and limits | `GET /api/experimental/usage/limits` on the local server, read every 30 s while a visible Signal screen holds an Allowance or Limits widget (never otherwise) and kept as the last good reading |
+| Go limits and 5-hour history | `GET /api/experimental/usage/limits` on the local server, read every 30 s while a visible Signal screen holds a Limits or Hourly widget (never otherwise) and kept as the last good reading; the Hourly history is only what Signal has sampled itself |
 | Preferences | the plugin store `prefs`, validated by `prefs.js` |
 | Settings preview | the same render path as the real block, at a fraction of the size |
 
