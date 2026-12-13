@@ -6,7 +6,7 @@
 
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 [![Release](https://img.shields.io/github/v/release/anak1n-twelf/rune-signal?label=release)](https://github.com/anak1n-twelf/rune-signal/releases/latest)
-[![OpenCode Rune](https://img.shields.io/badge/OpenCode%20Rune-1.13%2B-6f42c1)](https://github.com/anomalyco/opencode-rune)
+[![OpenCode Rune](https://img.shields.io/badge/OpenCode%20Rune-1.15%2B-6f42c1)](https://github.com/anomalyco/opencode-rune)
 [![Platform](https://img.shields.io/badge/platform-Windows%2FLinux-2ea44f)](signal/README.md#compatibility)
 
 [Feature tour](#feature-tour) · [Install](#install) · [Install with an agent](#install-with-an-agent) · [Updating](#updating) · [Repository](#repository-layout) · [Docs](#project-docs) · [Español](signal/README.es.md)
@@ -84,7 +84,7 @@ background as you change them. The Style rows sit directly under it, then Style,
    - Windows: `%APPDATA%\rune-opencode\plugins\signal`.
    - Linux: `~/.local/share/rune-opencode/plugins/signal`.
    - Or start Rune with `--plugin-dir` pointing at the folder that contains `signal` (any OS). Never both.
-2. Restart Rune. Requirements: **Windows or Linux**, **OpenCode Rune 1.13+** (contract `1.15`).
+2. Restart Rune. Requirements: **Windows or Linux**, **OpenCode Rune 1.15+** (contract `1.15`).
 3. Open **Settings › Extensions › Plugins** and enable **Signal**, then open **Settings › Signal** to set it
    up: the name, the centre number, the widgets, the background and the theme.
 

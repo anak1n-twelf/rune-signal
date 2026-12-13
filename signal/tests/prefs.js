@@ -1,0 +1,44 @@
+// Offline checks for the pure modules: node tests/prefs.js (no Rune needed).
+const assert = require("node:assert/strict");
+const fs = require("node:fs");
+const path = require("node:path");
+// widgets.js imports the host UI module; answer it with a permissive stub so the pure logic loads under node.
+const Module = require("node:module");
+const stub = new Proxy(function () {}, { get: (_, k) => (k === "__esModule" ? false : stub), apply: () => stub });
+const resolveOrig = Module._resolveFilename;
+Module._resolveFilename = function (req, ...rest) { return req.startsWith("@opencode/") ? req : resolveOrig.call(this, req, ...rest); };
+const loadOrig = Module._load;
+Module._load = function (req, ...rest) { return req.startsWith("@opencode/") ? stub : loadOrig.call(this, req, ...rest); };
+const utf8 = require("../utf8.js");
+const prefs = require("../prefs.js");
+
+let n = 0;
+function check(name, fn) { fn(); n++; console.log("ok  " + name); }
+
+check("byteLength counts UTF-8 bytes", () => {
+  assert.equal(utf8.byteLength("abc"), 3);
+  assert.equal(utf8.byteLength("é"), 2);
+  assert.equal(utf8.byteLength("€"), 3);
+  assert.equal(utf8.byteLength("😀"), 4);
+});
+check("cut never splits a character", () => {
+  const out = utf8.cut("aé€😀", 4);
+  assert.ok(utf8.byteLength(out) <= 4);
+  assert.ok(Buffer.from(out, "utf8").toString("utf8") === out);
+});
+check("resolve fills defaults and clamps", () => {
+  const out = prefs.resolve({ motionIntensity: 9999, fadeSeconds: -5, userName: "x".repeat(200) });
+  assert.equal(out.motionIntensity, 200);
+  assert.equal(out.fadeSeconds, 0);
+  assert.ok(utf8.byteLength(out.userName) <= 40);
+});
+check("resolve survives junk", () => {
+  assert.doesNotThrow(() => prefs.resolve(undefined));
+  assert.doesNotThrow(() => prefs.resolve({ motionIntensity: "abc" }));
+});
+check("locales have the same keys", () => {
+  const load = (f) => JSON.parse(fs.readFileSync(path.join(__dirname, "..", "locales", f), "utf8"));
+  const keys = (o, p = "") => Object.entries(o).flatMap(([k, v]) => typeof v === "object" ? keys(v, p + k + ".") : [p + k]);
+  assert.deepEqual(keys(load("en.json")).sort(), keys(load("es.json")).sort());
+});
+console.log(n + " checks passed");

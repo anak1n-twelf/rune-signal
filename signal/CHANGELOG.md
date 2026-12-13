@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- **Docs and manifest review.** Requirements now say Rune 1.15 (the contract the plugin declares and needs for
+  `Images.CreateSurface`), not 1.13; the manifest names its author, licence and platforms; the development note no
+  longer talks about two source trees. The root `docs-widgets.png` was a duplicate of `docs/images/widgets.png` and is gone.
+- **Offline tests and CI.** `tests/prefs.js` covers the UTF-8 helpers, preference resolution and locale key parity;
+  `.github/workflows/checks.yml` runs it with `node --check` on every module. The README no longer points at
+  `dev/check.sh`, which only checks Bots.
 - **Docs: Signal runs on Linux too.** The badge, requirements and install steps said Windows only. The plugin has no
   platform-specific code and was already working on Linux; the docs now say so, give the Linux plugins folder
   (`~/.local/share/rune-opencode/plugins/signal`, confirmed on an Omarchy laptop running 0.4.0) and add the `--plugin-dir` route.

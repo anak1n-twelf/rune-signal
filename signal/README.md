@@ -5,7 +5,7 @@
 **A minimal Home and a living New session for OpenCode Rune: your activity, rhythm and usage at a glance, drawn in the app's own type and colour.**
 
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
-[![OpenCode Rune](https://img.shields.io/badge/OpenCode%20Rune-1.13%2B-6f42c1)](https://github.com/anomalyco/opencode-rune)
+[![OpenCode Rune](https://img.shields.io/badge/OpenCode%20Rune-1.15%2B-6f42c1)](https://github.com/anomalyco/opencode-rune)
 [![Platform](https://img.shields.io/badge/platform-Windows%2FLinux-2ea44f)](#compatibility)
 
 [Feature tour](#feature-tour) · [Install](#installation) · [Using Signal](#using-signal) · [What Signal reads](#what-signal-reads) · [Privacy](#privacy) · [Development](#development) · [Español](README.es.md)
@@ -79,7 +79,7 @@ a widget.
 
 **Requirements**
 
-- **OpenCode Rune 1.13 or newer.** Signal uses official APIs only (contract `1.15`).
+- **OpenCode Rune 1.15 or newer.** Signal uses official APIs only (contract `1.15`).
 - **Windows or Linux.** Signal has no platform-specific code: it reads the sessions and models Rune already has,
   the system clock and Rune's own server, so the same folder runs on both. The updater script and the
   agent prompt below are Windows (PowerShell); on Linux, replace the folder by hand.
@@ -106,7 +106,7 @@ Source: https://github.com/anak1n-twelf/rune-signal (latest release)
 Target: %APPDATA%\rune-opencode\plugins\signal
 
 1. Read the latest release with the GitHub API. Pick the asset named signal-*.zip and download it to a temp folder.
-2. Check that the zip contains signal/plugin.toml, signal/init.js and signal/init.luau, and read the version from
+2. Check that the zip contains signal/plugin.toml and signal/init.js, and read the version from
    plugin.toml.
 3. If the target exists and is a junction or reparse point, stop and tell me: that is a development checkout and I
    should update it with git pull instead. Do not replace it.
@@ -177,15 +177,11 @@ reload step.
 
 ## Compatibility
 
-- **Contract `1.15`.** Requires OpenCode Rune 1.13 or newer.
-- **Both plugin runtimes from one folder.** `plugin.toml` has no `entry` key on purpose. The folder ships
-  `init.js` and its `.js` modules for the JavaScript runtime that Rune dev-1391 and later load, next to
-  `init.luau` and its `.luau` modules for 1.13 builds. Each build picks its own entry and ignores the other
-  language's files.
-- **The JavaScript tree is the one that runs in the app.** The Luau tree mirrors the same edits for older
-  builds. Locales are shared.
+- **Contract `1.15`.** Requires OpenCode Rune 1.15 or newer.
+- **JavaScript only.** `plugin.toml` has no `entry` key. The folder ships `init.js` and its `.js` modules for
+  the JavaScript runtime that Rune dev-1391 and later load. The `.luau` tree was removed on 2026-12-08.
 - **Windows and Linux.** One folder, no platform code. Only `dev/update.ps1` and `dev/check.ps1` need PowerShell;
-  `dev/check.sh` runs anywhere with a POSIX shell.
+  `node tests/prefs.js` runs anywhere with Node.
 - Signal uses official slots only; there are no custom overlays, no extra tabs and no second dashboard.
 
 ## Privacy
@@ -198,25 +194,26 @@ preferences in Rune's plugin store, and sends nothing anywhere. Full detail: [PR
 | Path | What it is |
 | --- | --- |
 | `plugin.toml` | Manifest: id `signal`, contract `1.15`, store `prefs`; no `entry` key |
-| `init.js` / `init.luau` | Window half: preferences, the animation driver, the two slots, the settings page and the two commands |
-| `signal.js` / `signal.luau` | The Home block and the New session screen: scan, hero, centre number, living backgrounds |
-| `settings.js` / `settings.luau` | Settings › Signal page and its live preview |
-| `widgets.js` / `widgets.luau` | The twenty-two widget blocks; each one is a `define({ ... })` with an id, an icon and a render |
-| `prefs.js` / `prefs.luau` | Defaults, validation, colour names and motion list |
+| `init.js` | Window half: preferences, the animation driver, the two slots, the settings page and the two commands |
+| `signal.js` | The Home block and the New session screen: scan, hero, centre number, living backgrounds |
+| `settings.js` | Settings › Signal page and its live preview |
+| `widgets.js` | The twenty-two widget blocks; each one is a `define({ ... })` with an id, an icon and a render |
+| `prefs.js` | Defaults, validation, colour names and motion list |
 | `utf8.js` | JavaScript only: byte lengths and cuts (Psychoscript has no `Buffer`) |
 | `locales/` | English and Spanish strings; add every new key to both files |
+| `tests/` | Offline checks for the pure modules (`node tests/prefs.js`) |
 | `docs/images/` | The screenshots in this README |
 
-The plugin has no build step. Edit the JavaScript (and the matching Luau module when the fix also applies to
-older builds), reload the plugin in **Settings › Extensions › Plugins**, and look at the app. For a change
+The plugin has no build step. Edit the JavaScript, reload the plugin in **Settings › Extensions › Plugins**, and look at the app. For a change
 that touches loading, run the isolated checker from the repository root:
 
 ```powershell
 powershell -ExecutionPolicy Bypass -File dev/check.ps1
 ```
 
-On any POSIX shell, `sh dev/check.sh` checks the manifest and both source trees without launching Rune. There
-are no automated UI tests: load the plugin and look at the screens. Keep changes small and add every
+Without launching Rune, `node tests/prefs.js` checks the byte-length helpers, the preference defaults and clamps, and
+that both locales carry the same keys; CI also runs `node --check` over every module. There are no automated UI
+tests: load the plugin and look at the screens. Keep changes small and add every
 user-facing string to both locales.
 
 ## Contributing
