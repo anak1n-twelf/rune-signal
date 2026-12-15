@@ -103,7 +103,7 @@ Source: https://github.com/anak1n-twelf/rune-signal (latest release)
 Target: %APPDATA%\rune-opencode\plugins\signal
 
 1. Read the latest release with the GitHub API. Pick the asset named signal-*.zip and download it to a temp folder.
-2. Check that the zip contains signal/plugin.toml, signal/init.js and signal/init.luau, and read the version from
+2. Check that the zip contains signal/plugin.toml and signal/init.js, and read the version from
    plugin.toml.
 3. If the target exists and is a junction or reparse point, stop and tell me: that is a development checkout and I
    should update it with git pull instead. Do not replace it.
@@ -141,12 +141,12 @@ reload step.
 
 | Path | What it is |
 | --- | --- |
-| `signal/` | The plugin: `plugin.toml`, JavaScript and Luau modules, locales, screenshots, README (EN/ES), CHANGELOG |
-| `signal/init.js` / `init.luau` | Window half: preferences, the animation driver, the Home and New session slots, the settings page and the two commands |
-| `signal/signal.js` / `signal.luau` | The Home block and the New session screen: scan, hero, centre number, living backgrounds |
-| `signal/settings.js` / `settings.luau` | Native Settings › Signal page and its live preview |
-| `signal/widgets.js` / `widgets.luau` | The twenty-two widget blocks |
-| `signal/prefs.js` / `prefs.luau` | Defaults, validation, and the colour and motion lists |
+| `signal/` | The plugin: `plugin.toml`, JS modules, locales, screenshots, README (EN/ES), CHANGELOG |
+| `signal/init.js` | Window half: preferences, the animation driver, the Home and New session slots, the settings page and the two commands |
+| `signal/signal.js` | The Home block and the New session screen: scan, hero, centre number, living backgrounds |
+| `signal/settings.js` | Native Settings › Signal page and its live preview |
+| `signal/widgets.js` | The twenty-two widget blocks |
+| `signal/prefs.js` | Defaults, validation, and the colour and motion lists |
 | `signal/utf8.js` | JavaScript only: byte lengths and cuts for the name and headline budgets |
 | `signal/locales/` | English and Spanish strings; every key goes in both files |
 | `signal/docs/images/` | The screenshots used in this README |

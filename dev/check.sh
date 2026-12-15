@@ -1,6 +1,6 @@
 #!/bin/sh
 # Dependency-free check for the Signal plugin (nothing but node): validate the manifest, parse every JavaScript
-# module, verify that each module has its Luau mirror, and compare the locale keys. It never launches Rune and
+# module and compare the locale keys. It never launches Rune and
 # reads nothing outside the plugin folder.
 #
 #   sh dev/check.sh               # check the local signal/ folder
@@ -38,17 +38,10 @@ contract=$(sed -n 's/^[[:space:]]*contract[[:space:]]*=[[:space:]]*"\([^"]*\)".*
 printf '%s\n' "$contract" | grep -Eq '^[0-9]+\.[0-9]+' ||
 	fail "plugin.toml contract is missing or invalid: ${contract:-none}"
 
-# 2. Every JavaScript module parses, and each one has its Luau mirror.
+# 2. Every JavaScript module parses.
 for file in "$plugin_dir"/*.js; do
 	[ -f "$file" ] || fail "no .js modules under $plugin_dir"
 	node --check "$file" || fail "node --check failed: $file"
-done
-
-for file in "$plugin_dir"/*.js; do
-	base=$(basename "$file" .js)
-	# utf8.js is JavaScript-only: the Luau tree cuts strings with string.sub inside prefs.luau.
-	if [ "$base" = "utf8" ]; then continue; fi
-	[ -f "$plugin_dir/$base.luau" ] || fail "missing $base.luau (mirror of $base.js)"
 done
 
 # 3. The locales carry the same keys.
