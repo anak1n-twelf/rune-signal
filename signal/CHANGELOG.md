@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.4.1 - 2026-12-17
 
 - **Rune 1.1.1 capability manifest.** Audited every host call: Signal needs no privileged capability, so
   `plugin.toml` documents that and declares no `capabilities` array. Its only server access is read-only
@@ -11,9 +11,11 @@
 - **Docs and manifest review.** Requirements now say Rune 1.15 (the contract the plugin declares and needs for
   `Images.CreateSurface`), not 1.13; the manifest names its author, licence and platforms; the development note no
   longer talks about two source trees. The root `docs-widgets.png` was a duplicate of `docs/images/widgets.png` and is gone.
+- **JavaScript-only release zip.** The `.luau` mirror is gone from the repository and from the release archive,
+  which now ships the JavaScript modules, `tests/prefs.js` and the updated manifest.
 - **Offline tests and CI.** `tests/prefs.js` covers the UTF-8 helpers, preference resolution and locale key parity;
-  `.github/workflows/checks.yml` runs it with `node --check` on every module. The README no longer points at
-  `dev/check.sh`, which only checks Bots.
+  `.github/workflows/checks.yml` runs it with `node --check` on every module. The plugin README points at that test
+  for a check without Rune; the repository scripts check the manifest, every JS module and the locale keys.
 - **Docs: Signal runs on Linux too.** The badge, requirements and install steps said Windows only. The plugin has no
   platform-specific code and was already working on Linux; the docs now say so, give the Linux plugins folder
   (`~/.local/share/rune-opencode/plugins/signal`, confirmed on an Omarchy laptop running 0.4.0) and add the `--plugin-dir` route.

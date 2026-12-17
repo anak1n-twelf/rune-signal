@@ -183,6 +183,9 @@ indica el paso de recarga.
 - **Contrato `1.15`.** Requiere OpenCode Rune 1.15 o superior.
 - **Solo JavaScript.** `plugin.toml` no lleva clave `entry`. La carpeta trae `init.js` y sus módulos `.js`
   para el runtime JavaScript que cargan Rune dev-1391 y posteriores. El árbol `.luau` se retiró el 2026-12-08.
+- **Sin capacidades privilegiadas.** `plugin.toml` no declara capacidades del host: Signal solo lee sesiones,
+  modelos y los límites de uso del servidor local (`GET`), dibuja con `Images` y guarda las preferencias en el
+  store de plugins de Rune.
 - **Windows y Linux.** Una carpeta, sin código de plataforma. Solo `dev/update.ps1` y `dev/check.ps1` necesitan
   PowerShell; `node tests/prefs.js` corre en cualquier sitio con Node.
 - Signal usa solo slots oficiales: sin overlays propios, sin pestañas extra y sin segundo dashboard.

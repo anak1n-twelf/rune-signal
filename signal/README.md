@@ -180,6 +180,9 @@ reload step.
 - **Contract `1.15`.** Requires OpenCode Rune 1.15 or newer.
 - **JavaScript only.** `plugin.toml` has no `entry` key. The folder ships `init.js` and its `.js` modules for
   the JavaScript runtime that Rune dev-1391 and later load. The `.luau` tree was removed on 2026-12-08.
+- **No privileged capabilities.** `plugin.toml` declares no host capabilities: Signal only reads sessions,
+  models and the local server's usage limits (`GET`), draws with `Images`, and stores preferences in Rune's
+  plugin store.
 - **Windows and Linux.** One folder, no platform code. Only `dev/update.ps1` and `dev/check.ps1` need PowerShell;
   `node tests/prefs.js` runs anywhere with Node.
 - Signal uses official slots only; there are no custom overlays, no extra tabs and no second dashboard.

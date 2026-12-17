@@ -150,7 +150,8 @@ reload step.
 | `signal/utf8.js` | JavaScript only: byte lengths and cuts for the name and headline budgets |
 | `signal/locales/` | English and Spanish strings; every key goes in both files |
 | `signal/docs/images/` | The screenshots used in this README |
-| `signal/CHANGELOG.md` | Every release, from 0.1.0 to 0.4.0 |
+| `signal/tests/prefs.js` | Offline checks for the UTF-8 helpers, preferences and locale parity |
+| `signal/CHANGELOG.md` | Every release, from 0.1.0 to 0.4.1 |
 | `plugin.schema.json` | Schema for `plugin.toml` (editor hint) |
 | `dev/check.ps1` · `dev/check.sh` | Load the plugin in an isolated Rune instance; dependency-free POSIX checks |
 | `dev/update.ps1` | Downloads the latest release, backs up and replaces the installed plugin |
@@ -159,25 +160,25 @@ reload step.
 
 - [Privacy](signal/PRIVACY.md) — where the settings live and what Signal reads.
 - [Security](SECURITY.md) — how to report a vulnerability.
-- [Contributing](CONTRIBUTING.md) — locales, the two trees and the test plan.
+- [Contributing](CONTRIBUTING.md) — locales, JS-only checks and the test plan.
 - [Code of conduct](CODE_OF_CONDUCT.md).
-- [Changelog](signal/CHANGELOG.md) — 0.4.0, New session never pushes the composer down, the Rows setting and the
-  Lava lamp theme; 0.3.1, the 5-hour history widget; 0.3.0, the Go limits widgets; 0.2.1, the perf pass on
-  the living field; 0.2.0, the settings preview and the themes; 0.1.0, the first release.
+- [Changelog](signal/CHANGELOG.md) — 0.4.1, the Rune 1.1.1 manifest note, JavaScript-only release zip, Linux docs
+  and offline tests; 0.4.0, New session never pushes the composer down, the Rows setting and the Lava lamp theme;
+  0.3.1, the 5-hour history widget; 0.3.0, the Go limits widgets; 0.2.1, the perf pass on the living field;
+  0.2.0, the settings preview and the themes; 0.1.0, the first release.
 
 ## Development
 
-The plugin has no build step. Edit the JavaScript (and the matching Luau module when the fix also applies to
-older builds), reload the plugin in **Settings › Extensions › Plugins**, and look at the app. For a change that
-touches loading, run the isolated checker:
+The plugin has no build step. Edit the JavaScript, reload the plugin in **Settings › Extensions › Plugins**, and
+look at the app. For a change that touches loading, run the isolated checker:
 
 ```powershell
 powershell -ExecutionPolicy Bypass -File dev/check.ps1
 ```
 
-On any POSIX shell, `sh dev/check.sh` checks the manifest and both source trees without launching Rune. There
-are no automated UI tests: load the plugin and look at the screens. Keep changes small and add every
-user-facing string to both locales.
+On any POSIX shell, `sh dev/check.sh` checks the manifest, every `.js` module and the locale keys without
+launching Rune; `node signal/tests/prefs.js` runs the offline unit checks. There are no automated UI tests: load
+the plugin and look at the screens. Keep changes small and add every user-facing string to both locales.
 
 ## License
 
