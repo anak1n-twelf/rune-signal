@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- **Rune 1.1.1 capability manifest.** Audited every host call: Signal needs no privileged capability, so
+  `plugin.toml` documents that and declares no `capabilities` array. Its only server access is read-only
+  (`Server.RequestAsync("GET")` for daily stats and Go limits); preferences use the `prefs` plugin store,
+  drawing uses `Images`, and the rest is read-only Sessions/Models, UI services and slots. Process, network,
+  workspace-write, terminal, server-write, servers, secrets, embeds, windows, microphone, clipboard-read and
+  power are not used.
 - **Docs and manifest review.** Requirements now say Rune 1.15 (the contract the plugin declares and needs for
   `Images.CreateSurface`), not 1.13; the manifest names its author, licence and platforms; the development note no
   longer talks about two source trees. The root `docs-widgets.png` was a duplicate of `docs/images/widgets.png` and is gone.
