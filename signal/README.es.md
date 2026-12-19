@@ -5,7 +5,7 @@
 **Un Home mínimo y un New session vivo para OpenCode Rune: tu actividad, tu ritmo y tu uso de un vistazo, dibujados con el tipo y el color de la app.**
 
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
-[![OpenCode Rune](https://img.shields.io/badge/OpenCode%20Rune-1.15%2B-6f42c1)](https://github.com/anomalyco/opencode-rune)
+[![OpenCode Rune](https://img.shields.io/badge/OpenCode%20Rune-1.22%2B-6f42c1)](https://github.com/anomalyco/opencode-rune)
 [![Platform](https://img.shields.io/badge/platform-Windows%2FLinux-2ea44f)](#compatibilidad)
 
 [Lo que hace](#lo-que-hace) · [Instalación](#instalación) · [Usar Signal](#usar-signal) · [Qué lee Signal](#qué-lee-signal) · [Privacidad](#privacidad) · [Desarrollo](#desarrollo) · [English](README.md)
@@ -20,9 +20,9 @@ tiene y los dibuja con sus propios tokens de tipo y color, así que parece parte
 atornillado encima.
 
 - **Dos slots.** `home.main` y `new-session.composer.after`; sin pestañas extra ni dashboard.
-- **Ningún dato nuevo guardado.** Los conteos y costes salen de las sesiones y modelos que la app ya tiene, y los límites de Go del mismo servidor local de OpenCode.
-- **Solo APIs oficiales** (contrato `1.15`): Sessions, Models, Server (solo local), `Images.CreateSurface` y el Store del plugin.
-- **Sin red.** Las preferencias viven en el store de plugins de Rune; no se envía nada a ningún sitio.
+- **Tus datos son tuyos.** Los conteos y costes salen de las sesiones y modelos que la app ya tiene, y los límites de Go del mismo servidor local de OpenCode; las lecturas de cinco horas que Signal muestrea viven en `hourly.json` dentro de su propia carpeta de datos del plugin, así que las barras de 5 h sobreviven a una recarga.
+- **Solo APIs oficiales** (contrato `1.22`): Sessions, Models, Server (solo local), `Images.CreateSurface`, `App.Route` y sus archivos de datos, `ui.slider` y el Store del plugin.
+- **Sin red.** Las preferencias viven en el store de plugins de Rune; el historial horario se queda en la carpeta de datos del plugin de Signal; no se envía nada a ningún sitio.
 
 ## Lo que hace
 
@@ -82,7 +82,7 @@ tres, así que cambiar de tema nunca mueve un widget.
 
 **Requisitos**
 
-- **OpenCode Rune 1.15 o superior.** Signal usa solo APIs oficiales (contrato `1.15`).
+- **OpenCode Rune 1.22 o superior.** Signal usa solo APIs oficiales (contrato `1.22`).
 - **Windows o Linux.** Signal no tiene código específico de plataforma: lee las sesiones y los modelos que Rune ya
   tiene, el reloj del sistema y el servidor de Rune, así que la misma carpeta corre en ambos. El script de
   actualización y el prompt del agente de abajo son de Windows (PowerShell); en Linux, reemplaza la carpeta a
@@ -135,8 +135,9 @@ versión nueva de Signal se instala reemplazando esa carpeta:
 2. Sustituye la carpeta `signal` por la del nuevo `signal-<versión>.zip`.
 3. Recarga: **Settings › Extensions › Plugins › Signal › Reload**, o reinicia Rune.
 
-Signal guarda sus ajustes en el store de plugins de Rune, así que la carpeta no trae archivo de estado; aun así,
-guardar una copia de la carpeta vieja es buena idea.
+Signal guarda sus ajustes en el store de plugins de Rune y su historial de cinco horas de Go en `hourly.json` dentro
+de su propia carpeta de datos del plugin, así que la carpeta no trae archivo de estado; aun así, guardar una copia de
+la carpeta vieja es buena idea.
 
 O usa el actualizador desde un checkout:
 
@@ -158,7 +159,8 @@ indica el paso de recarga.
 - **El cuadro de sesión** brilla con el color de estado mientras las sesiones piensan y luego pasa a gris
   después de los segundos que elijas.
 - **Depth** levanta cada tarjeta sobre una placa suave y desvanece el campo vivo en sus bordes;
-  **Separators** dibuja filetes alrededor del hero y barras entre los datos.
+  **Separators** dibuja filetes alrededor del hero y barras entre los datos. **Intensidad del fondo** y
+  **Paso a gris** son sliders nativos con lectura numérica y soporte de teclado.
 - **Reset to defaults**, al final de la página, restaura todos los ajustes; **Signal settings** en la paleta
   de comandos abre la página directamente.
 
@@ -169,23 +171,26 @@ indica el paso de recarga.
 | Bloque de Home | `Sessions.List`, `Models.Get` y el reloj y el desfase UTC del sistema |
 | Campo vivo | `Images.CreateSurface` y `UpdateRgba`, coloreados con los tokens del tema |
 | Tokens y gasto | las estadísticas diarias de sesiones del servidor, en caché de 14 días |
-| Límites de Go e historial de 5 h | `GET /api/experimental/usage/limits` en el servidor local, leído cada 30 s mientras una pantalla de Signal visible tenga un widget Límites o Historial de 5 h (nunca si no) y guardado como última lectura buena; el historial solo contiene lecturas que Signal ha tomado él mismo |
+| Límites de Go e historial de 5 h | `GET /api/experimental/usage/limits` en el servidor local, leído cada 30 s mientras una pantalla de Signal visible tenga un widget Límites o Historial de 5 h (nunca si no) y guardado como última lectura buena; el historial solo contiene lecturas que Signal ha tomado él mismo, guardado en `hourly.json` dentro de su carpeta de datos del plugin (últimas cinco horas, restaurado al arrancar) |
 | Preferencias | el store `prefs` del plugin, validado por `prefs.js` |
 | Vista previa | el mismo camino de render que el bloque real, a una fracción del tamaño |
 
 - Los tokens son todo lo que procesó el proveedor (entrada, salida, razonamiento y caché). El uso de una
   sesión es el contexto de su último paso, así que Signal nunca lo suma.
 - El bloque de Home vuelve a escanear como mucho una vez por segundo; el campo hace 30 ticks por segundo
-  mientras una pantalla está visible, uno por segundo con movimiento reducido.
+  mientras una pantalla de Signal está visible, uno por segundo con movimiento reducido, y el bucle de
+  animación duerme por completo mientras la ventana está en otra pantalla o página de ajustes
+  (`App.Route`/`App.RouteChanged`; los hosts sin `Route` mantienen la comprobación por render).
 
 ## Compatibilidad
 
-- **Contrato `1.15`.** Requiere OpenCode Rune 1.15 o superior.
+- **Contrato `1.22`.** Requiere OpenCode Rune 1.22 o superior; los hosts 1.15–1.21 ya no lo cargan.
 - **Solo JavaScript.** `plugin.toml` no lleva clave `entry`. La carpeta trae `init.js` y sus módulos `.js`
   para el runtime JavaScript que cargan Rune dev-1391 y posteriores. El árbol `.luau` se retiró el 2026-12-08.
 - **Sin capacidades privilegiadas.** `plugin.toml` no declara capacidades del host: Signal solo lee sesiones,
-  modelos y los límites de uso del servidor local (`GET`), dibuja con `Images` y guarda las preferencias en el
-  store de plugins de Rune.
+  modelos y los límites de uso del servidor local (`GET`), dibuja con `Images`, guarda las preferencias en el
+  store de plugins de Rune, escribe su propio `hourly.json` en la carpeta de datos del plugin de Signal y usa
+  `App.Route` y `ui.slider`; nada de eso pide una capacidad.
 - **Windows y Linux.** Una carpeta, sin código de plataforma. Solo `dev/update.ps1` y `dev/check.ps1` necesitan
   PowerShell; `node tests/prefs.js` corre en cualquier sitio con Node.
 - Signal usa solo slots oficiales: sin overlays propios, sin pestañas extra y sin segundo dashboard.
@@ -200,10 +205,10 @@ preferencias en el store de plugins de Rune y no envía nada a ningún sitio. De
 
 | Ruta | Qué es |
 | --- | --- |
-| `plugin.toml` | Manifiesto: id `signal`, contrato `1.15`, store `prefs`; sin clave `entry` |
-| `init.js` | Mitad de ventana: preferencias, el driver de animación, los dos slots, la página de ajustes y los dos comandos |
-| `signal.js` | El bloque de Home y la pantalla de New session: escaneo, hero, cifra central, fondos vivos |
-| `settings.js` | Página Settings › Signal y su vista previa |
+| `plugin.toml` | Manifiesto: id `signal`, contrato `1.22`, store `prefs`; sin clave `entry` |
+| `init.js` | Mitad de ventana: preferencias, el driver de animación guiado por ruta, los dos slots, la página de ajustes y los dos comandos |
+| `signal.js` | El bloque de Home y la pantalla de New session: escaneo, hero, cifra central, fondos vivos y persistencia del historial horario |
+| `settings.js` | Página Settings › Signal (con sliders nativos) y su vista previa |
 | `widgets.js` | Los veintidós widgets; cada uno es un `define({ ... })` con id, icono y render |
 | `prefs.js` | Valores por defecto, validación, nombres de color y lista de movimientos |
 | `utf8.js` | Solo JavaScript: longitudes y cortes en bytes (Psychoscript no tiene `Buffer`) |
@@ -219,7 +224,8 @@ powershell -ExecutionPolicy Bypass -File dev/check.ps1
 ```
 
 Sin lanzar Rune, `node tests/prefs.js` comprueba los helpers de bytes, los valores por defecto y los límites de las
-preferencias, y que los dos locales tengan las mismas claves; la CI además ejecuta `node --check` sobre cada módulo.
+preferencias, que los dos locales tengan las mismas claves, el contrato del manifiesto, la puerta de visibilidad por
+ruta, el parser del historial horario y las filas con slider nativo; la CI además ejecuta `node --check` sobre cada módulo.
 No hay tests de UI automáticos: carga el plugin y mira las pantallas. Mantén los cambios pequeños y añade
 cada texto nuevo a los dos locales.
 

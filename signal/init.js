@@ -1,8 +1,9 @@
-// Signal for official OpenCode Rune 1.15.
+// Signal for official OpenCode Rune 1.22.
 //
 // Two slots and nothing else: the Home block (home.main, above the session list) and a living
 // dot-matrix field under the New session composer (new-session.composer.after, the only slot on
-// that screen). Official APIs only: Sessions, Models, Images.CreateSurface, the Store.
+// that screen). Official APIs only: Sessions, Models, Images.CreateSurface, App route/data files
+// and the Store.
 
 const plugin = require("@opencode/plugin");
 const Prefs = require("./prefs");
@@ -29,6 +30,49 @@ module.exports = plugin.defineWindow((ctx) => {
 	const changed = ctx.CreateSignal();
 	const tick = ctx.CreateSignal();
 	let running = true;
+	let sleeping = false;
+	let woken = false;
+	let routeGated = false;
+
+	// Route-gated animation: App.Route() (1.22) names the screen actually on screen, so the loop
+	// can sleep outside Signal's screens; RouteChanged or a slot render wakes it. Hosts without Route keep the
+	// render-time heuristic.
+	if (app != null && typeof app.Route === "function") {
+		try {
+			if (app.RouteChanged != null && typeof app.RouteChanged.Connect === "function") {
+				app.RouteChanged.Connect(() => {
+					if (sleeping) {
+						woken = true;
+					}
+				});
+				routeGated = true;
+			}
+		} catch (_e) {
+			routeGated = false;
+		}
+	}
+
+	function routeShowsSignal() {
+		if (!routeGated) {
+			return true;
+		}
+		try {
+			return Signal.routeShowsSignal(app.Route());
+		} catch (_e) {
+			return true;
+		}
+	}
+
+	// A slot render means Signal is on screen, whatever the route said a moment ago.
+	function wakeLoop() {
+		if (sleeping) {
+			woken = true;
+		}
+	}
+
+	function signalDrawn() {
+		return signal.draftVisible() || signal.homeVisible() || signal.previewVisible();
+	}
 
 	function patch(values) {
 		const nextValue = Object.assign({}, prefs.Get());
@@ -53,6 +97,7 @@ module.exports = plugin.defineWindow((ctx) => {
 		layout: layout,
 		composer: ctx.GetService("Composer"),
 		server: ctx.GetService("Server"),
+		app: app,
 	});
 
 	prefs.Changed.Connect(() => {
@@ -63,9 +108,27 @@ module.exports = plugin.defineWindow((ctx) => {
 	});
 
 	// One driver: 30 fps for the ink mist while Home or New session was just drawn, a tick a
-	// second under reduced motion (clock and "ago" times), an idle 2 Hz check otherwise.
+	// second under reduced motion (clock and "ago" times), an idle 2 Hz check otherwise. With a
+	// route it naps (a route check every 0.25 s, no ticks) while Signal's screens are off screen.
 	task.spawn(async () => {
 		while (running) {
+			if (routeGated) {
+				// RouteChanged alone is not enough: the host does not always fire it on the way back
+				// to Home or New session, and a loop waiting only on it slept through the screen it
+				// animates. Sleep in quarter-second naps that re-read the route; a render of one of
+				// Signal's slots (or RouteChanged) ends the sleep on the next nap, and a slot drawn in the
+				// last 1.5 s outranks a route that has not caught up yet.
+				woken = false;
+				while (running && !woken && !routeShowsSignal() && !signalDrawn()) {
+					sleeping = true;
+					await task.wait(0.25);
+				}
+				sleeping = false;
+				woken = false;
+				if (!running) {
+					break;
+				}
+			}
 			const p = prefs.Get();
 			const reduced = p.respectReducedMotion && app.ReducedMotion();
 			const shown = (p.newSession && signal.draftVisible()) || (p.home && signal.homeVisible()) || signal.previewVisible();
@@ -83,6 +146,7 @@ module.exports = plugin.defineWindow((ctx) => {
 
 	ctx.Disposing.Connect(() => {
 		running = false;
+		sleeping = false;
 		signal.reset();
 	});
 
@@ -95,6 +159,7 @@ module.exports = plugin.defineWindow((ctx) => {
 			if (!p.home) {
 				return null;
 			}
+			wakeLoop();
 			return signal.home(p, { directory: props ? props.directory : undefined }, view);
 		},
 	});
@@ -108,6 +173,7 @@ module.exports = plugin.defineWindow((ctx) => {
 			if (!p.newSession) {
 				return null;
 			}
+			wakeLoop();
 			return signal.newSession(p, view);
 		},
 	});

@@ -28,7 +28,7 @@
   "signal.headlineSessions.other": "{{count}} sessions this week.",
   "signal.headlineQuiet": "A quiet week so far.",
   "page.title": "Signal",
-  "page.description": "A minimal OpenCode-style Home and a living New session screen. Official Rune 1.15 slots only.",
+  "page.description": "A minimal OpenCode-style Home and a living New session screen. Official Rune 1.22 slots only.",
   "group.appearance": "Appearance",
   "section.home": "Home",
   "section.newSession": "New session",

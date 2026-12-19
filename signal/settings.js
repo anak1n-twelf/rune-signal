@@ -97,52 +97,40 @@ function editorFor(env, key, value) {
 	return editor;
 }
 
-function numberRow(view, env, key, min, max, step, unit) {
+// Native range control: no manual editor sync or RTL field trick, and keyboard/AT support comes
+// from the host's slider.
+function sliderRow(view, env, key, min, max, step, unit) {
 	const title = env.t("row." + key);
-	const value = tonumber(env.prefs.Get()[key]) ?? min;
-	const editor = editorFor(env, "num:" + key, String(value));
-	function set(n) {
-		env.patch({ [key]: clamp(Math.floor(n + 0.5), min, max) });
-	}
-	return ui.settingsRow(
-		{ id: "signal." + key, title: title, description: env.t("row." + key + ".description") },
-		ui.row({ gap: 2, align: "center", justify: "end" }, [
-			ui.iconButton({
-				key: "sg-dec-" + key,
-				icon: "minus",
-				label: title + " -",
-				variant: "ghost",
-				size: "small",
-				onPress: () => {
-					set(value - step);
-				},
-			}),
-			ui.field({
-				key: "sg-num-" + key,
-				editor: editor,
-				variant: "bare",
-				w: 48,
+	const value = clamp(Math.floor(tonumber(env.prefs.Get()[key]) ?? min), min, max);
+	const hasSlider = typeof ui.slider === "function";
+	const control = hasSlider
+		? ui.slider({
+				key: "sg-slider-" + key,
 				label: title,
-				dir: "rtl",
-				onSubmit: (event) => {
-					const n = tonumber(String(event.text ?? "").replace(/,/g, "."));
-					if (n !== undefined) {
-						set(n);
+				w: 190,
+				value: value,
+				min: min,
+				max: max,
+				step: step,
+				showValue: true,
+				onChange: (event) => {
+					const n = tonumber(event.numberValue);
+					if (n === undefined) {
+						return;
+					}
+					const next = clamp(Math.floor(n + 0.5), min, max);
+					if (env.prefs.Get()[key] !== next) {
+						env.patch({ [key]: next });
 					}
 				},
-			}),
-			ui.text(unit, { size: 11, color: "text-muted", noWrap: true }),
-			ui.iconButton({
-				key: "sg-inc-" + key,
-				icon: "plus",
-				label: title + " +",
-				variant: "ghost",
-				size: "small",
-				onPress: () => {
-					set(value + step);
-				},
-			}),
-		]),
+			})
+		: ui.text(String(value) + " " + unit, { size: 11, color: "text-muted", noWrap: true });
+	const children = hasSlider
+		? [control, ui.text(unit, { size: 11, color: "text-muted", noWrap: true })]
+		: [control];
+	return ui.settingsRow(
+		{ id: "signal." + key, title: title, description: env.t("row." + key + ".description") },
+		ui.row({ gap: 6, align: "center", justify: "end", w: 240 }, children),
 	);
 }
 
@@ -237,11 +225,11 @@ function render(view, env) {
 		selectRow(view, env, "theme", Prefs.THEMES, "theme"),
 		switchRow(view, env, "depth"),
 		switchRow(view, env, "separators"),
-		numberRow(view, env, "motionIntensity", 0, 200, 10, "%"),
+		sliderRow(view, env, "motionIntensity", 0, 200, 10, "%"),
 	];
 	colorRows(view, env, styleRows, "motionColor", "motionHex");
 	colorRows(view, env, styleRows, "statusColor", "statusHex");
-	styleRows.push(numberRow(view, env, "fadeSeconds", 0, 60, 1, "s"));
+	styleRows.push(sliderRow(view, env, "fadeSeconds", 0, 60, 1, "s"));
 	styleRows.push(switchRow(view, env, "respectReducedMotion"));
 	return ui.col({ w: "full", gap: 16 }, [
 		previewBlock(view, env),

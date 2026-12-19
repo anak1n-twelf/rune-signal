@@ -1,5 +1,40 @@
 # Changelog
 
+## 0.5.1 - 2026-12-19
+
+- **The animation no longer falls asleep on Home and New session.** In 0.5.0 the loop slept off Signal's screens
+  until `App.RouteChanged` fired, and the host does not always fire it on the way back: reloaded on a session and
+  then opened on New session, the loop ticked zero times and the field only moved on stray renders, slow and
+  jumpy. It now naps in 0.25 s steps that re-read `App.Route()`, ends a nap on `RouteChanged` or on a render of one
+  of its slots, and stays awake while a slot was drawn in the last 1.5 s, whatever the route says.
+- **Cheaper Contours and Aurora wash.** Both evaluated every gaussian, sine and edge per pixel. The gaussians and
+  the edge fade now factor into a column part and a line part, and the two wobble sines use `sin(A + B)` tables, so
+  they are computed per column and per line once a frame. Measured live on New session (Aurora + Contours): the
+  background went from about 22 ms to 5.7 ms a frame, the wash from 6.5 ms to 2.1 ms, the whole render from about
+  30 ms to 8.7 ms. The picture is the same (exact `Math.exp` in place of the 1/32-step table).
+
+## 0.5.0 - 2026-12-18
+
+- **Contract `1.22`; requires OpenCode Rune 1.22 or newer.** Uses `App.Route`/`App.RouteChanged`, the plugin
+  data-file API and the native `ui.slider`; 1.15–1.21 hosts no longer load it. No privileged capability is
+  added: the new calls need none.
+- **The animation loop sleeps off Signal's screens.** With `App.Route()`, Signal ticks 30 fps only while the route
+  is `home`, `draft`, or `settings` with `settingsPage === "signal"`; on any other screen (sessions, automations,
+  other settings pages) the loop waits on `App.RouteChanged` instead of polling. Hosts without `Route` or
+  `RouteChanged` keep the previous render-time heuristic. The call is guarded by `typeof` and `try/catch`, so a
+  rejected route API leaves the loop running as before.
+- **Native sliders for Background strength and Fade to grey.** Settings uses `ui.slider` with `showValue` and
+  `{ numberValue }` from `onChange`; the custom ± buttons, per-row editor synchronisation and `dir: "rtl"` trick
+  are gone.
+- **Hourly Go history persists.** The five-hour readings behind the Hourly widget are written to `hourly.json`
+  through `App.WriteDataFileAsync` and read back on startup with `App.ReadDataFileAsync`, both confined to
+  Signal's plugin data folder (`App.PluginDataDir()`) with `{ createDirs: true }`. Only the last five hours are
+  restored, malformed or missing files are ignored, and writes are serialised one at a time. The file is local
+  and stays in Signal's plugin data folder.
+- **Tests.** `tests/prefs.js` now uses a recording `@opencode/ui` stub, checks the slider props against the strict
+  `UiSliderProps` keys, exercises the route visibility gate and the hourly history parser, and verifies the
+  `1.22` manifest and version.
+
 ## 0.4.1 - 2026-12-17
 
 - **Rune 1.1.1 capability manifest.** Audited every host call: Signal needs no privileged capability, so

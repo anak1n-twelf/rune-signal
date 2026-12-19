@@ -1,5 +1,6 @@
-// "Signal": the Home block and the New session screen in the OpenCode voice. Official 1.15
-// only (home.main and new-session.composer.after, ui.* nodes and Images.CreateSurface).
+// "Signal": the Home block and the New session screen in the OpenCode voice. Official 1.22
+// only (home.main and new-session.composer.after, ui.* nodes, Images.CreateSurface and App data
+// files).
 //
 // One ink, OpenMono and the app's icons, with two themes over it: `ink` is the e-ink look the
 // plugin shipped with, `aurora` puts colour under the field and glass in the cards. Both
@@ -128,6 +129,51 @@ function parseHex(hex) {
 	return [r, g, b];
 }
 
+// True when a RouteInfo (App.Route, 1.22) is a screen Signal draws on, or when the host gives no
+// usable route (older hosts keep the render-time heuristic).
+function routeShowsSignal(route) {
+	if (!isTable(route) || typeof route.kind !== "string") {
+		return true;
+	}
+	if (route.kind === "home" || route.kind === "draft") {
+		return true;
+	}
+	return route.kind === "settings" && route.settingsPage === "signal";
+}
+
+// hourly.json: { version: 1, samples: [{ t, used }] }. Only readings from the last five hours are
+// kept, parsed defensively because the file is plain JSON on disk.
+function parseHourlyHistory(text, nowMs) {
+	let parsed;
+	try {
+		parsed = JSON.parse(text);
+	} catch (_e) {
+		return [];
+	}
+	const list = Array.isArray(parsed) ? parsed : isTable(parsed) && Array.isArray(parsed.samples) ? parsed.samples : [];
+	const out = [];
+	for (const item of list) {
+		if (!isTable(item)) {
+			continue;
+		}
+		const t = tonumber(item.t);
+		const used = tonumber(item.used);
+		if (t === undefined || used === undefined || t <= 0) {
+			continue;
+		}
+		if (nowMs - t >= 5 * HOUR) {
+			continue;
+		}
+		out.push({ t: t, used: clamp(used, 0, 100) });
+	}
+	out.sort((a, b) => a.t - b.t);
+	return out.slice(-1000);
+}
+
+function serializeHourlyHistory(samples) {
+	return JSON.stringify({ version: 1, samples: samples });
+}
+
 function newSignal(env) {
 	const images = env.images;
 	const system = env.system;
@@ -139,6 +185,7 @@ function newSignal(env) {
 	const tick = env.tick;
 	const changed = env.changed;
 	const layoutService = env.layout;
+	const app = env.app;
 
 	// Rune gives a plugin no window size, only Layout:Narrow (the phone-width layout). Narrow windows
 	// get a two-column grid and no flank, so the cards never pile up in a wrapped row.
@@ -315,8 +362,12 @@ function newSignal(env) {
 	state.limitsBucket = -1;
 	state.limitsWanted = -Infinity; // the last render that drew a quota, limits or hourly widget
 	// Our own readings of the five-hour window, newest last: the endpoint only gives the current
-	// reading, so the Hourly widget draws the history this plugin has sampled while it was on screen.
+	// reading, so the Hourly widget draws the history this plugin has sampled (persisted to
+	// hourly.json inside the plugin data folder through App.ReadDataFileAsync/WriteDataFileAsync).
 	state.hourHist = [];
+	state.hourHistLoading = false;
+	state.hourHistSaving = false;
+	state.hourHistDirty = false;
 	const HOUR_BUCKETS = 20; // 20 bars of 15 minutes over the five hours
 	const BUCKET_MS = 15 * 60000;
 
@@ -529,7 +580,83 @@ function newSignal(env) {
 		while (state.hourHist.length > 0 && nowMs - state.hourHist[0].t >= 5 * HOUR) {
 			state.hourHist.shift();
 		}
+		saveHourHistory();
 	}
+
+	// Load the persisted readings on startup and merge them with any sampled before the read
+	// finished. Hosts without the data-file API simply stay in memory.
+	async function loadHourHistory() {
+		state.hourHistLoading = true;
+		try {
+			if (app == null || typeof app.ReadDataFileAsync !== "function") {
+				return;
+			}
+			let text;
+			try {
+				text = await app.ReadDataFileAsync("hourly.json", { createDirs: true });
+			} catch (_e) {
+				return;
+			}
+			if (state.disposed || typeof text !== "string" || text === "") {
+				return;
+			}
+			const nowMs = now();
+			const loaded = parseHourlyHistory(text, nowMs);
+			if (loaded.length === 0) {
+				return;
+			}
+			const merged = new Map();
+			for (const p of loaded) {
+				merged.set(p.t, p);
+			}
+			for (const p of state.hourHist) {
+				merged.set(p.t, p);
+			}
+			const hist = [];
+			for (const p of merged.values()) {
+				if (nowMs - p.t < 5 * HOUR) {
+					hist.push(p);
+				}
+			}
+			hist.sort((a, b) => a.t - b.t);
+			state.hourHist = hist;
+			state.limitsView = null;
+			changed.Fire();
+		} catch (_e) {
+			// A malformed or unavailable file never blocks the plugin.
+		} finally {
+			state.hourHistLoading = false;
+			if (state.hourHistDirty && !state.disposed) {
+				saveHourHistory();
+			}
+		}
+	}
+
+	// Writes are serialised: at most one in flight, with one follow-up when more readings arrive.
+	async function saveHourHistory() {
+		if (app == null || typeof app.WriteDataFileAsync !== "function" || state.disposed) {
+			return;
+		}
+		if (state.hourHistLoading || state.hourHistSaving) {
+			state.hourHistDirty = true;
+			return;
+		}
+		state.hourHistSaving = true;
+		try {
+			do {
+				state.hourHistDirty = false;
+				try {
+					await app.WriteDataFileAsync("hourly.json", serializeHourlyHistory(state.hourHist), { createDirs: true });
+				} catch (_e) {
+					// Keep the readings in memory; the next refresh tries again.
+				}
+			} while (state.hourHistDirty && !state.disposed);
+		} finally {
+			state.hourHistSaving = false;
+		}
+	}
+
+	loadHourHistory();
 
 	// Memoised on a 15 s bucket: pace and the reset timer move with the clock, but no render pays
 	// for the window arithmetic twice inside one tick of it.
@@ -1360,32 +1487,71 @@ function newSignal(env) {
 			cx[i] = 0.5 + 0.4 * Math.sin(time * (0.53 + i * 0.11) + phase);
 			cy[i] = 0.5 + 0.3 * Math.cos(time * (0.37 + i * 0.09) + phase * 1.6);
 		}
-		for (let y = 0; y <= WASH_H - 1; y++) {
-			const v = (y + 0.5) / WASH_H;
-			for (let x = 0; x <= WASH_W - 1; x++) {
+		// The three gaussians factor into a column part and a row part, and so does the edge fade:
+		// 3 * (96 + 64) Math.exp calls a tick instead of 6144 pixels x 3 table lookups.
+		const NA = AURORA.length;
+		if (!state.washTab) {
+			const fu = new Float64Array(WASH_W);
+			const fv = new Float64Array(WASH_H);
+			for (let x = 0; x < WASH_W; x++) {
 				const u = (x + 0.5) / WASH_W;
-				let r = 0;
-				let g = 0;
-				let b = 0;
-				let sum = 0;
-				for (let i = 0; i < AURORA.length; i++) {
-					const dx = (u - cx[i]) * 1.35;
-					const dy = v - cy[i];
-					const k = expNeg((dx * dx + dy * dy) * 4);
-					r += AURORA[i][0] * k;
-					g += AURORA[i][1] * k;
-					b += AURORA[i][2] * k;
-					sum += k;
-				}
-				const alpha = sum < 0.0001 ? 0 : clamp(sum * maxA * washFade(u, v), 0, 255);
+				const q = clamp(Math.min(u, 1 - u) / 0.16, 0, 1);
+				fu[x] = q * q * (3 - 2 * q);
+			}
+			for (let y = 0; y < WASH_H; y++) {
+				const v = (y + 0.5) / WASH_H;
+				const q = clamp(Math.min(v, 1 - v) / 0.22, 0, 1);
+				fv[y] = q * q * (3 - 2 * q);
+			}
+			state.washTab = { fu: fu, fv: fv };
+		}
+		const fu = state.washTab.fu;
+		const fv = state.washTab.fv;
+		const gxs = [];
+		const gys = [];
+		for (let i = 0; i < NA; i++) {
+			const gxi = new Float64Array(WASH_W);
+			const gyi = new Float64Array(WASH_H);
+			for (let x = 0; x < WASH_W; x++) {
+				const dx = ((x + 0.5) / WASH_W - cx[i]) * 1.35;
+				gxi[x] = Math.exp(-dx * dx * 4);
+			}
+			for (let y = 0; y < WASH_H; y++) {
+				const dy = (y + 0.5) / WASH_H - cy[i];
+				gyi[y] = Math.exp(-dy * dy * 4);
+			}
+			gxs.push(gxi);
+			gys.push(gyi);
+		}
+		const A0 = AURORA[0];
+		const A1 = AURORA[1];
+		const A2 = AURORA[2];
+		const gx0 = gxs[0];
+		const gx1 = gxs[1];
+		const gx2 = gxs[2];
+		for (let y = 0; y < WASH_H; y++) {
+			const gy0 = gys[0][y];
+			const gy1 = gys[1][y];
+			const gy2 = gys[2][y];
+			const fvy = fv[y] * maxA;
+			let at = y * WASH_W * 4;
+			for (let x = 0; x < WASH_W; x++, at += 4) {
+				const k0 = gx0[x] * gy0;
+				const k1 = gx1[x] * gy1;
+				const k2 = gx2[x] * gy2;
+				const sum = k0 + k1 + k2;
+				const alpha = sum < 0.0001 ? 0 : sum * fvy * fu[x];
 				if (alpha < 1) {
-					writeu32(buf, (y * WASH_W + x) * 4, 0);
+					buf[at] = 0;
+					buf[at + 1] = 0;
+					buf[at + 2] = 0;
+					buf[at + 3] = 0;
 				} else {
-					writeu32(
-						buf,
-						(y * WASH_W + x) * 4,
-						Math.floor(r / sum) + Math.floor(g / sum) * 256 + Math.floor(b / sum) * 65536 + Math.floor(alpha) * 16777216,
-					);
+					const inv = 1 / sum;
+					buf[at] = Math.floor((A0[0] * k0 + A1[0] * k1 + A2[0] * k2) * inv);
+					buf[at + 1] = Math.floor((A0[1] * k0 + A1[1] * k1 + A2[1] * k2) * inv);
+					buf[at + 2] = Math.floor((A0[2] * k0 + A1[2] * k1 + A2[2] * k2) * inv);
+					buf[at + 3] = alpha > 255 ? 255 : Math.floor(alpha);
 				}
 			}
 		}
@@ -1542,6 +1708,38 @@ function newSignal(env) {
 		return s.id;
 	}
 
+	// Per-column tables that depend only on the canvas width (and Depth for the edge): the two sine
+	// phases of a line's wobble split with sin(A + B) = sinA cosB + cosA sinB, so each pixel pays two
+	// multiply-adds instead of two sin calls.
+	function contourCols(W) {
+		const c = state.ctCols;
+		if (c && c.W === W && c.depth === state.depth) {
+			return c;
+		}
+		const t = edgeTables();
+		const cols = {
+			W: W,
+			depth: state.depth,
+			s1: new Float64Array(W),
+			c1: new Float64Array(W),
+			s2: new Float64Array(W),
+			c2: new Float64Array(W),
+			eu: new Float64Array(W),
+			u: new Float64Array(W),
+		};
+		for (let x = 0; x < W; x++) {
+			const u = (x + 0.5) / W;
+			cols.u[x] = u;
+			cols.s1[x] = Math.sin(u * 6.2);
+			cols.c1[x] = Math.cos(u * 6.2);
+			cols.s2[x] = Math.sin(u * 13.0);
+			cols.c2[x] = Math.cos(u * 13.0);
+			cols.eu[x] = t.eu[clamp((u * EDGE_N) | 0, 0, EDGE_N - 1)];
+		}
+		state.ctCols = cols;
+		return cols;
+	}
+
 	function contours(key, time, strength, r, g, b) {
 		const CT_W = state.bgW;
 		const CT_H = state.bgH;
@@ -1554,30 +1752,85 @@ function newSignal(env) {
 		buf.fill(0);
 		const centers = cloudCenters(time);
 		const maxA = (theme.IsDark() ? 120 : 100) * strength;
-		const base = r + g * 256 + b * 65536;
-		function put(x, y, a) {
-			if (y >= 0 && y < CT_H && a >= 1) {
-				const at = (y * CT_W + x) * 4;
-				const old = buf[at + 3];
-				writeu32(buf, at, base + Math.floor(Math.min(255, Math.max(old, a))) * 16777216);
+		const cols = contourCols(CT_W);
+		const et = edgeTables();
+		const NC = centers.length;
+		// Each cloud's gaussian factors into a column part (time only) and a line part (per line),
+		// so cloud(u, v0) = sum_c ey[c] * gx[c][x] with one Math.exp per column per cloud per frame.
+		const k8 = 8 * state.bgAspect * state.bgAspect;
+		const gx = [];
+		for (let c = 0; c < NC; c++) {
+			const row = new Float64Array(CT_W);
+			const cxc = centers[c].x;
+			for (let x = 0; x < CT_W; x++) {
+				const dx = cols.u[x] - cxc;
+				row[x] = Math.exp(-dx * dx * k8);
 			}
+			gx.push(row);
 		}
+		const ey = new Float64Array(NC);
+		const g0 = gx[0];
+		const g1 = gx[1];
+		const g2 = gx[2];
+		const g3 = gx[3];
 		for (let line = 1; line <= CT_LINES; line++) {
 			const v0 = (line - 0.5) / CT_LINES;
-			for (let x = 0; x <= CT_W - 1; x++) {
-				const u = (x + 0.5) / CT_W;
-				const lift = cloud(centers, u, v0);
-				const v =
-					v0 +
-					Math.sin(u * 6.2 + time * 0.5 + line * 0.7) * 0.035 +
-					Math.sin(u * 13.0 - time * 0.3 + line) * 0.012 -
-					lift * 0.09;
-				const y = v * CT_H;
+			for (let c = 0; c < NC; c++) {
+				const dy = v0 - centers[c].y;
+				ey[c] = Math.exp(-dy * dy * 8) * centers[c].k;
+			}
+			const e0 = ey[0];
+			const e1 = ey[1];
+			const e2 = ey[2];
+			const e3 = ey[3];
+			const evLine = et.ev[clamp((v0 * EDGE_N) | 0, 0, EDGE_N - 1)] * maxA;
+			const B1 = time * 0.5 + line * 0.7;
+			const B2 = -time * 0.3 + line;
+			const sB1 = Math.sin(B1);
+			const cB1 = Math.cos(B1);
+			const sB2 = Math.sin(B2);
+			const cB2 = Math.cos(B2);
+			const rowBase = v0 * CT_H;
+			for (let x = 0; x < CT_W; x++) {
+				let lift = e0 * g0[x] + e1 * g1[x] + e2 * g2[x] + e3 * g3[x];
+				if (lift > 1) {
+					lift = 1;
+				}
+				const a = (0.25 + 0.75 * lift) * cols.eu[x] * evLine;
+				if (a < 1) {
+					continue;
+				}
+				const wob = 0.035 * (cols.s1[x] * cB1 + cols.c1[x] * sB1) + 0.012 * (cols.s2[x] * cB2 + cols.c2[x] * sB2);
+				const y = rowBase + (wob - lift * 0.09) * CT_H;
 				const yi = Math.floor(y);
 				const f = y - yi;
-				const a = (0.25 + 0.75 * lift) * edge(u, v0) * maxA;
-				put(x, yi, a * (1 - f));
-				put(x, yi + 1, a * f);
+				if (yi >= 0 && yi < CT_H) {
+					const a0 = a * (1 - f);
+					if (a0 >= 1) {
+						const at = (yi * CT_W + x) * 4;
+						const na = a0 > 255 ? 255 : Math.floor(a0);
+						if (na > buf[at + 3]) {
+							buf[at] = r;
+							buf[at + 1] = g;
+							buf[at + 2] = b;
+							buf[at + 3] = na;
+						}
+					}
+				}
+				const y1 = yi + 1;
+				if (y1 >= 0 && y1 < CT_H) {
+					const a1 = a * f;
+					if (a1 >= 1) {
+						const at = (y1 * CT_W + x) * 4;
+						const na = a1 > 255 ? 255 : Math.floor(a1);
+						if (na > buf[at + 3]) {
+							buf[at] = r;
+							buf[at + 1] = g;
+							buf[at + 2] = b;
+							buf[at + 3] = na;
+						}
+					}
+				}
 			}
 		}
 		images.UpdateRgba(s.id, buf, CT_W, CT_H);
@@ -2844,5 +3097,8 @@ function newSignal(env) {
 }
 
 M.new = newSignal;
+M.routeShowsSignal = routeShowsSignal;
+M.parseHourly = parseHourlyHistory;
+M.serializeHourly = serializeHourlyHistory;
 
 module.exports = M;

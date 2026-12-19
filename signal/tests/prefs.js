@@ -2,13 +2,28 @@
 const assert = require("node:assert/strict");
 const fs = require("node:fs");
 const path = require("node:path");
-// widgets.js imports the host UI module; answer it with a permissive stub so the pure logic loads under node.
+// The modules import the host UI module; answer it with recording and permissive stubs so the
+// pure logic and the settings tree load under node.
 const Module = require("node:module");
+const calls = [];
+const ui = new Proxy({}, {
+  get: (_, k) => {
+    if (k === "__esModule") return false;
+    if (typeof k !== "string") return undefined;
+    return (props, children) => {
+      calls.push({ name: k, props: props ?? {}, children: children });
+      return { name: k, props: props ?? {}, children: children };
+    };
+  },
+});
 const stub = new Proxy(function () {}, { get: (_, k) => (k === "__esModule" ? false : stub), apply: () => stub });
 const resolveOrig = Module._resolveFilename;
 Module._resolveFilename = function (req, ...rest) { return req.startsWith("@opencode/") ? req : resolveOrig.call(this, req, ...rest); };
 const loadOrig = Module._load;
-Module._load = function (req, ...rest) { return req.startsWith("@opencode/") ? stub : loadOrig.call(this, req, ...rest); };
+Module._load = function (req, ...rest) {
+  if (req === "@opencode/ui") return ui;
+  return req.startsWith("@opencode/") ? stub : loadOrig.call(this, req, ...rest);
+};
 const utf8 = require("../utf8.js");
 const prefs = require("../prefs.js");
 
@@ -40,5 +55,91 @@ check("locales have the same keys", () => {
   const load = (f) => JSON.parse(fs.readFileSync(path.join(__dirname, "..", "locales", f), "utf8"));
   const keys = (o, p = "") => Object.entries(o).flatMap(([k, v]) => typeof v === "object" ? keys(v, p + k + ".") : [p + k]);
   assert.deepEqual(keys(load("en.json")).sort(), keys(load("es.json")).sort());
+});
+check("manifest declares contract 1.22", () => {
+  const toml = fs.readFileSync(path.join(__dirname, "..", "plugin.toml"), "utf8");
+  assert.match(toml, /^contract = "1\.22"\r?$/m);
+  assert.match(toml, /^version = "0\.5\.1"\r?$/m);
+});
+check("routeShowsSignal gates on Signal screens", () => {
+  const Signal = require("../signal.js");
+  assert.equal(Signal.routeShowsSignal({ kind: "home" }), true);
+  assert.equal(Signal.routeShowsSignal({ kind: "draft" }), true);
+  assert.equal(Signal.routeShowsSignal({ kind: "settings", settingsPage: "signal" }), true);
+  assert.equal(Signal.routeShowsSignal({ kind: "settings", settingsPage: "other" }), false);
+  assert.equal(Signal.routeShowsSignal({ kind: "session", sessionId: "s1" }), false);
+  assert.equal(Signal.routeShowsSignal({ kind: "automations" }), false);
+  assert.equal(Signal.routeShowsSignal(undefined), true);
+});
+check("hourly history round-trips and filters old readings", () => {
+  const Signal = require("../signal.js");
+  const nowMs = 1000000000000;
+  const text = Signal.serializeHourly([
+    { t: nowMs - 3600000, used: 12.5 },
+    { t: nowMs - 1000, used: 150 },
+  ]);
+  assert.deepEqual(Signal.parseHourly(text, nowMs), [
+    { t: nowMs - 3600000, used: 12.5 },
+    { t: nowMs - 1000, used: 100 },
+  ]);
+  const junk = JSON.stringify({
+    version: 1,
+    samples: [
+      { t: nowMs - 6 * 3600000, used: 90 },
+      { t: "bad", used: 1 },
+      { t: nowMs - 2000, used: "40" },
+      null,
+    ],
+  });
+  assert.deepEqual(Signal.parseHourly(junk, nowMs), [{ t: nowMs - 2000, used: 40 }]);
+  assert.deepEqual(Signal.parseHourly("not json", nowMs), []);
+  assert.deepEqual(Signal.parseHourly("null", nowMs), []);
+});
+check("settings use native sliders for numeric style rows", () => {
+  calls.length = 0;
+  const Settings = require("../settings.js");
+  const state = Object.assign({}, prefs.DEFAULTS, { home: false, newSession: false });
+  const patches = [];
+  const env = {
+    ctx: { CreateEditor: () => { throw new Error("numeric rows must not create editors"); } },
+    prefs: { Get: () => ({ ...state }) },
+    patch: (values) => { patches.push(values); Object.assign(state, values); },
+    t: (key) => key,
+    editors: {},
+    previewScreen: "home",
+    previewChanged: { Version: () => 0, Fire: () => {} },
+    preview: () => null,
+    onReset: () => {},
+  };
+  Settings.render(null, env);
+  const sliders = calls.filter((c) => c.name === "slider").map((c) => c.props);
+  assert.equal(sliders.length, 2);
+  const allowed = new Set(["key", "w", "h", "minW", "minH", "maxW", "maxH", "grow", "shrink", "pad", "px", "py", "pt", "pr", "pb", "pl", "m", "mx", "my", "mt", "mr", "mb", "ml", "pin", "opacity", "role", "label", "help", "helpSide", "helpOpen", "dir", "cursor", "value", "min", "max", "step", "showValue", "disabled", "size", "onChange"]);
+  for (const s of sliders) {
+    for (const key of Object.keys(s)) {
+      assert.ok(allowed.has(key), "unexpected slider prop " + key);
+    }
+  }
+  const intensity = sliders.find((s) => s.key === "sg-slider-motionIntensity");
+  assert.ok(intensity);
+  assert.equal(intensity.value, 100);
+  assert.equal(intensity.min, 0);
+  assert.equal(intensity.max, 200);
+  assert.equal(intensity.step, 10);
+  assert.equal(intensity.showValue, true);
+  intensity.onChange({ numberValue: 137, committed: true });
+  assert.deepEqual(patches[0], { motionIntensity: 137 });
+  intensity.onChange({ numberValue: 999 });
+  assert.deepEqual(patches[1], { motionIntensity: 200 });
+  const fade = sliders.find((s) => s.key === "sg-slider-fadeSeconds");
+  assert.ok(fade);
+  assert.equal(fade.value, 4);
+  assert.equal(fade.min, 0);
+  assert.equal(fade.max, 60);
+  assert.equal(fade.step, 1);
+  fade.onChange({ numberValue: 7 });
+  assert.deepEqual(patches[2], { fadeSeconds: 7 });
+  assert.equal(calls.some((c) => c.name === "iconButton" && String(c.props.key ?? "").startsWith("sg-dec-")), false);
+  assert.equal(calls.some((c) => c.name === "field" && c.props.dir === "rtl"), false);
 });
 console.log(n + " checks passed");

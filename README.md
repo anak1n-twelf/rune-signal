@@ -6,7 +6,7 @@
 
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 [![Release](https://img.shields.io/github/v/release/anak1n-twelf/rune-signal?label=release)](https://github.com/anak1n-twelf/rune-signal/releases/latest)
-[![OpenCode Rune](https://img.shields.io/badge/OpenCode%20Rune-1.15%2B-6f42c1)](https://github.com/anomalyco/opencode-rune)
+[![OpenCode Rune](https://img.shields.io/badge/OpenCode%20Rune-1.22%2B-6f42c1)](https://github.com/anomalyco/opencode-rune)
 [![Platform](https://img.shields.io/badge/platform-Windows%2FLinux-2ea44f)](signal/README.md#compatibility)
 
 [Feature tour](#feature-tour) · [Install](#install) · [Install with an agent](#install-with-an-agent) · [Updating](#updating) · [Repository](#repository-layout) · [Docs](#project-docs) · [Español](signal/README.es.md)
@@ -24,7 +24,7 @@ extra tab, no dashboard.
 - **Two slots.** `home.main` and `new-session.composer.after`; the rest of the shell is untouched.
 - **No new stored data.** Counts and costs come from the sessions and models the app already has, and the Go limits from the same local OpenCode server.
 - **No network.** Preferences live in Rune's plugin store; nothing is sent anywhere.
-- **Official APIs only.** Sessions, Models, Server (local only), `Images.CreateSurface` and the plugin Store (contract `1.15`).
+- **Official APIs only.** Sessions, Models, Server (local only), `Images.CreateSurface` the plugin Store, `App.Route` and its data files (contract `1.22`).
 
 ## Feature tour
 
@@ -84,7 +84,7 @@ background as you change them. The Style rows sit directly under it, then Style,
    - Windows: `%APPDATA%\rune-opencode\plugins\signal`.
    - Linux: `~/.local/share/rune-opencode/plugins/signal`.
    - Or start Rune with `--plugin-dir` pointing at the folder that contains `signal` (any OS). Never both.
-2. Restart Rune. Requirements: **Windows or Linux**, **OpenCode Rune 1.15+** (contract `1.15`).
+2. Restart Rune. Requirements: **Windows or Linux**, **OpenCode Rune 1.22+** (contract `1.22`).
 3. Open **Settings › Extensions › Plugins** and enable **Signal**, then open **Settings › Signal** to set it
    up: the name, the centre number, the widgets, the background and the theme.
 
@@ -151,7 +151,7 @@ reload step.
 | `signal/locales/` | English and Spanish strings; every key goes in both files |
 | `signal/docs/images/` | The screenshots used in this README |
 | `signal/tests/prefs.js` | Offline checks for the UTF-8 helpers, preferences and locale parity |
-| `signal/CHANGELOG.md` | Every release, from 0.1.0 to 0.4.1 |
+| `signal/CHANGELOG.md` | Every release, from 0.1.0 to 0.5.1 |
 | `plugin.schema.json` | Schema for `plugin.toml` (editor hint) |
 | `dev/check.ps1` · `dev/check.sh` | Load the plugin in an isolated Rune instance; dependency-free POSIX checks |
 | `dev/update.ps1` | Downloads the latest release, backs up and replaces the installed plugin |
@@ -162,7 +162,7 @@ reload step.
 - [Security](SECURITY.md) — how to report a vulnerability.
 - [Contributing](CONTRIBUTING.md) — locales, JS-only checks and the test plan.
 - [Code of conduct](CODE_OF_CONDUCT.md).
-- [Changelog](signal/CHANGELOG.md) — 0.4.1, the Rune 1.1.1 manifest note, JavaScript-only release zip, Linux docs
+- [Changelog](signal/CHANGELOG.md) — 0.5.1, the animation loop no longer sleeps on its own screens and a cheaper render (0.5.0 moved to contract 1.22)
   and offline tests; 0.4.0, New session never pushes the composer down, the Rows setting and the Lava lamp theme;
   0.3.1, the 5-hour history widget; 0.3.0, the Go limits widgets; 0.2.1, the perf pass on the living field;
   0.2.0, the settings preview and the themes; 0.1.0, the first release.

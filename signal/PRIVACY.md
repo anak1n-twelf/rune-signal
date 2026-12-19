@@ -1,7 +1,7 @@
 # Privacy
 
 Signal is a display. It reads what the OpenCode Rune app already has and shows it in two screen slots; it keeps no
-copy of its own.
+copy of your sessions, and the only file it writes is its own five-hour Go history (see below).
 
 ## What it reads
 
@@ -22,7 +22,8 @@ copy of its own.
   or Hourly widget, and not at all otherwise. It is one request at a time, and the last good answer is kept (dimmed) if a read fails. Only the Go
   windows' used percentage (`go.<window>.percent`), when they reset (`resetsAt`), whether they are `limited`, and the
   Console `budgets` list (spent, limit and the vendor or model names that label a budget) are used. Nothing outside
-  those fields is used, and none of it is written to disk.
+  those fields is used; the only part written to disk is the five-hour rolling percentage history behind the Hourly
+  widget, in `hourly.json` inside Signal's plugin data folder.
 - **The host.** Theme colours, the clock and UTC offset, and whether reduced motion is on.
 
 Nothing else is read: no prompt text, no message bodies, no tool output, no files.
@@ -44,11 +45,17 @@ choices, not your data:
 `prefs.js` re-validates that object on every read: unknown values fall back to a default, numbers are clamped, and a
 hex colour must be six hex digits.
 
+Signal also keeps the readings it samples for the Hourly widget in `hourly.json` inside its own plugin data folder,
+through the host's `App.ReadDataFileAsync`/`WriteDataFileAsync` calls (whose scope is the folder `App.PluginDataDir()`
+names). The file holds only `{ t, used }` pairs from the last five hours (a timestamp and the 5-hour window's used
+percentage); nothing else is stored there, and older readings are dropped as new ones arrive.
+
 ## What it does not do
 
 Signal makes no request to the internet and no request to a model provider, and it never uses the host's `Http`
 service. Both requests go to the OpenCode server running on this machine. It sends no sessions, titles, paths,
-settings or telemetry anywhere, and it opens no files: the only bytes it produces are pixels in GPU surfaces the app
+settings or telemetry anywhere, and it opens no files outside Signal's own plugin data folder: its only file is
+`hourly.json` (the five-hour Go readings) and the only other bytes it produces are pixels in GPU surfaces the app
 owns. It does not add anything to a session transcript, so there is nothing of Signal's to delete there.
 
 Everything Signal shows is already visible in the app, and is only as private as that app's own screens.
