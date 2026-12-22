@@ -21,10 +21,11 @@ M.SLOTS = { home: 6, draft: 4 };
 M.LAYOUTS = ["flank", "stack"];
 // New session rows: every card, or only the first row (short windows cut the second).
 M.ROWS = ["all", "one"];
-// Surfaces, not layouts: `ink` is the e-ink look, `aurora` sets the field in colour and the
-// cards in glass. Add an id here and its name in both locales to offer another one.
-M.THEMES = ["ink", "aurora", "lava"];
-M.CENTERS = ["tokens", "sessions", "cost", "none"];
+// Surfaces, not layouts: `ink` adds nothing over the page (the lists call it None), `aurora` sets the
+// field in colour and the cards in glass. The living field is a setting of its own, whatever the theme.
+// Add an id here and its name in both locales to offer another one.
+M.THEMES = ["ink", "aurora", "lava", "blood", "jump", "stars"];
+M.CENTERS = ["tokens", "sessions", "cost", "tokensWeek", "sessionsWeek", "costWeek", "streak", "limits", "clock", "none"];
 
 M.DEFAULTS = {
 	home: true,

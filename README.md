@@ -61,14 +61,21 @@ activity grid, hour rhythm, tokens, streak, clock, recent sessions, context wind
 states, weekday, projects, today's timeline, month calendar, pace, model bars, spend bars, Go limits and the 5-hour history — and `None` leaves a slot empty. Every card shares one anatomy and one width, so a mixed grid reads as
 one calm surface.
 
-### Three themes over one layout
+### Themes over one layout
 
 ![Themes](signal/docs/images/themes.png)
 
-`Ink` is the monochrome e-ink look. `Aurora` puts a drifting colour wash under the living field and glass in
+`None` adds no colour: the monochrome e-ink look. `Aurora` puts a drifting colour wash under the living field and glass in
 the cards the page shows through. `Lava lamp` keeps the glass and swaps the wash for warm wax blobs that rise,
-sink and melt together. Type, sizes and placement are the same in all three, so switching themes never moves
+sink and melt together. `Blood` moves the same way, as a thick dark red liquid with a wet shine. `Hyperjump` is
+the jump to light speed, calm: the lines stand still and a slow glint runs out along each. `Starfield`
+is a living night sky; with Minimal Pond a ship drops out of hyperspace, crosses it and leaves. Type, sizes and
+placement are the same in all of them, and the living field is a setting of its own, so switching themes never moves
 a widget.
+
+With Minimal Pond (our wallpaper plugin, not published yet) on, Signal hands its light over and Pond paints it together
+with the photo, across the whole page and behind text and cards. Without it Signal paints everything itself, inside
+its own block, as in the picture above.
 
 ### Settings › Signal, with a live preview
 
@@ -76,7 +83,8 @@ a widget.
 
 The page is native Settings. The preview is a miniature map of the real screen — three columns on Home, four
 on New session, the flank beside the number there — and it follows the theme, Depth, Separators and the
-background as you change them. The Style rows sit directly under it, then Style, Home and New session as lists.
+background as you change them. **Home** and **New session** are two tabs over the preview:
+only the chosen screen's rows show.
 
 ## Install
 
@@ -146,12 +154,14 @@ reload step.
 | `signal/signal.js` | The Home block and the New session screen: scan, hero, centre number, living backgrounds |
 | `signal/settings.js` | Native Settings › Signal page and its live preview |
 | `signal/widgets.js` | The twenty-two widget blocks |
+| `signal/center.js` | The choices for the big number |
+| `signal/backdrop.js` | The link with Minimal Pond: what Signal hands over while a wallpaper is on |
 | `signal/prefs.js` | Defaults, validation, and the colour and motion lists |
 | `signal/utf8.js` | JavaScript only: byte lengths and cuts for the name and headline budgets |
 | `signal/locales/` | English and Spanish strings; every key goes in both files |
 | `signal/docs/images/` | The screenshots used in this README |
 | `signal/tests/prefs.js` | Offline checks for the UTF-8 helpers, preferences and locale parity |
-| `signal/CHANGELOG.md` | Every release, from 0.1.0 to 0.5.1 |
+| `signal/CHANGELOG.md` | Every release, from 0.1.0 to 0.6.0 |
 | `plugin.schema.json` | Schema for `plugin.toml` (editor hint) |
 | `dev/check.ps1` · `dev/check.sh` | Load the plugin in an isolated Rune instance; dependency-free POSIX checks |
 | `dev/update.ps1` | Downloads the latest release, backs up and replaces the installed plugin |
@@ -162,7 +172,7 @@ reload step.
 - [Security](SECURITY.md) — how to report a vulnerability.
 - [Contributing](CONTRIBUTING.md) — locales, JS-only checks and the test plan.
 - [Code of conduct](CODE_OF_CONDUCT.md).
-- [Changelog](signal/CHANGELOG.md) — 0.5.1, the animation loop no longer sleeps on its own screens and a cheaper render (0.5.0 moved to contract 1.22)
+- [Changelog](signal/CHANGELOG.md) — 0.6.0, the Blood, Hyperjump and Starfield themes, settings in tabs and six more big numbers; 0.5.1, the animation loop no longer sleeps on its own screens and a cheaper render (0.5.0 moved to contract 1.22)
   and offline tests; 0.4.0, New session never pushes the composer down, the Rows setting and the Lava lamp theme;
   0.3.1, the 5-hour history widget; 0.3.0, the Go limits widgets; 0.2.1, the perf pass on the living field;
   0.2.0, the settings preview and the themes; 0.1.0, the first release.

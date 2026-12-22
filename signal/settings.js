@@ -41,9 +41,10 @@ function switchRow(view, env, key) {
 	);
 }
 
-// A slot row keeps the host's shortest height; the wider select leaves room for the longest
+// A slot row gives back part of the host's padding, evenly, so its text stays centred (a fixed
+// height cut the bottom only and left the text on the line below). The wider select leaves room for the longest
 // widget name in either language ("Cuadrícula de actividad").
-const COMPACT_ROW_H = 44;
+const COMPACT_TRIM = -10;
 const COMPACT_SELECT_W = 240;
 
 function selectRow(view, env, key, values, prefix, title, description) {
@@ -56,10 +57,10 @@ function selectRow(view, env, key, values, prefix, title, description) {
 		id: "signal." + key,
 		title: rowTitle,
 	};
-	// An empty string asks for the compact row: no description line, and the shortest height the
-	// host gives a row, so six widget slots take 270 px instead of 585.
+	// An empty string asks for the compact row: no description line and less padding,
+	// so six widget slots take about 270 px instead of 585.
 	if (description === "") {
-		row.h = COMPACT_ROW_H;
+		row.my = COMPACT_TRIM;
 	} else {
 		row.description = description ?? env.t("row." + key + ".description");
 	}
@@ -175,7 +176,7 @@ function colorRows(view, env, rows, key, hexKey) {
 	}
 }
 
-// Live preview of Home or New session, with a two-button switch between them.
+// Live preview of Home or New session. Its two tabs also choose whose settings show under it.
 function previewBlock(view, env) {
 	env.previewChanged.Version();
 	function tab(screen, text) {
@@ -205,16 +206,18 @@ function previewBlock(view, env) {
 
 function render(view, env) {
 	const p = env.prefs.Get();
-	const homeRows = [switchRow(view, env, "home")];
-	if (p.home) {
-		homeRows.push(textRow(view, env, "userName", "Jala"));
+	// One screen at a time: the tabs over the preview choose which one the page is about.
+	const home = env.previewScreen !== "draft";
+	const homeRows = home ? [switchRow(view, env, "home")] : [];
+	if (home && p.home) {
+		homeRows.push(textRow(view, env, "userName", "Ada"));
 		homeRows.push(textRow(view, env, "titleText", env.t("row.titleText.placeholder")));
 		homeRows.push(selectRow(view, env, "homeCenter", Prefs.CENTERS, "center", env.t("row.center"), env.t("row.center.description")));
 		homeRows.push(selectRow(view, env, "homeMotion", Prefs.MOTIONS, "motion", env.t("row.motion"), env.t("row.motion.description")));
 		widgetRows(view, env, homeRows, "home");
 	}
-	const draftRows = [switchRow(view, env, "newSession")];
-	if (p.newSession) {
+	const draftRows = home ? [] : [switchRow(view, env, "newSession")];
+	if (!home && p.newSession) {
 		draftRows.push(selectRow(view, env, "draftCenter", Prefs.CENTERS, "center", env.t("row.center"), env.t("row.center.description")));
 		draftRows.push(selectRow(view, env, "draftMotion", Prefs.MOTIONS, "motion", env.t("row.motion"), env.t("row.motion.description")));
 		draftRows.push(selectRow(view, env, "draftLayout", Prefs.LAYOUTS, "layout", env.t("row.layout"), env.t("row.layout.description")));
@@ -233,9 +236,10 @@ function render(view, env) {
 	styleRows.push(switchRow(view, env, "respectReducedMotion"));
 	return ui.col({ w: "full", gap: 16 }, [
 		previewBlock(view, env),
-		ui.settingsList({ title: env.t("section.style") }, styleRows),
-		ui.settingsList({ title: env.t("section.home") }, homeRows),
-		ui.settingsList({ title: env.t("section.newSession") }, draftRows),
+		home
+			? ui.settingsList({ key: "sg-home", title: env.t("section.home") }, homeRows)
+			: ui.settingsList({ key: "sg-draft", title: env.t("section.newSession") }, draftRows),
+		ui.settingsList({ key: "sg-style", title: env.t("section.style") }, styleRows),
 		ui.row({ w: "full" }, [
 			ui.button({
 				text: env.t("action.reset"),

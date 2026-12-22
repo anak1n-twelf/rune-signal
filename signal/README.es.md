@@ -57,7 +57,8 @@ deja una sola fila.
 
 La página es Settings nativo. La vista previa es un mapa en miniatura de la pantalla real — tres columnas en
 Home, cuatro en New session, el flanco junto a la cifra ahí — y sigue al tema, a Depth, a Separators y al fondo
-mientras los cambias. Las filas de Style están justo debajo.
+mientras los cambias. **Home** y **New session** son dos pestañas sobre la vista previa: solo se ven las filas de la
+pantalla elegida.
 
 ### Veintidós widgets, seis slots
 
@@ -69,14 +70,20 @@ pulso en vivo, estados de sesión, día de la semana, proyectos, línea de hoy, 
 barras de modelos, barras de gasto, límites de Go e historial de 5 h — y `None` deja un slot vacío. Cada tarjeta
 usa la misma anatomía y el mismo ancho, así que una rejilla mixta se lee como una sola superficie tranquila.
 
-### Tres temas sobre un mismo diseño
+### Temas sobre un mismo diseño
 
 ![Temas](docs/images/themes.png)
 
-`Ink` es el look monocromo de tinta electrónica. `Aurora` pone un lavado de color a la deriva bajo el campo
+`None` (Ninguno) no añade color: el look monocromo de tinta electrónica. El campo vivo se elige aparte. `Aurora` pone un lavado de color a la deriva bajo el campo
 vivo y cristal en las tarjetas que la página deja ver. `Lava lamp` mantiene el cristal y cambia el lavado por
-gotas de cera cálidas que suben, bajan y se funden. El tipo, los tamaños y la colocación son iguales en los
-tres, así que cambiar de tema nunca mueve un widget.
+gotas de cera cálidas que suben, bajan y se funden. `Blood` (Sangre) se mueve igual, como un líquido rojo oscuro,
+espeso y con brillo húmedo. `Hyperjump` (Hipersalto) es el salto a la velocidad de la luz, en calma: las líneas
+no se mueven y un destello lento recorre cada una. `Starfield` (Cielo estrellado) es
+un cielo nocturno vivo; con Minimal Pond, una nave sale del hiperespacio, lo cruza y se va. El tipo, los tamaños y la colocación son iguales en todos, así que cambiar de tema nunca mueve un widget.
+
+Con Minimal Pond activo (nuestro plugin de wallpaper, aún sin publicar), Signal le cede su luz y Pond la pinta junto con la foto,
+en toda la página y detrás del texto y las tarjetas. Sin él, Signal lo pinta todo dentro de su propio bloque, como
+en la imagen de arriba.
 
 ## Instalación
 
@@ -207,6 +214,7 @@ preferencias en el store de plugins de Rune y no envía nada a ningún sitio. De
 | --- | --- |
 | `plugin.toml` | Manifiesto: id `signal`, contrato `1.22`, store `prefs`; sin clave `entry` |
 | `init.js` | Mitad de ventana: preferencias, el driver de animación guiado por ruta, los dos slots, la página de ajustes y los dos comandos |
+| `backdrop.js` | El enlace con Minimal Pond: lo que Signal cede mientras hay un wallpaper |
 | `signal.js` | El bloque de Home y la pantalla de New session: escaneo, hero, cifra central, fondos vivos y persistencia del historial horario |
 | `settings.js` | Página Settings › Signal (con sliders nativos) y su vista previa |
 | `widgets.js` | Los veintidós widgets; cada uno es un `define({ ... })` con id, icono y render |

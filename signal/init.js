@@ -9,6 +9,7 @@ const plugin = require("@opencode/plugin");
 const Prefs = require("./prefs");
 const Signal = require("./signal");
 const Settings = require("./settings");
+const Backdrop = require("./backdrop");
 
 module.exports = plugin.defineWindow((ctx) => {
 	const i18n = ctx.GetService("I18n");
@@ -20,6 +21,7 @@ module.exports = plugin.defineWindow((ctx) => {
 	const layout = ctx.GetService("Layout");
 	const sessions = ctx.GetService("Sessions");
 	const models = ctx.GetService("Models");
+	const backdrop = Backdrop.create(ctx);
 
 	function t(key, args) {
 		return i18n.T(key, args);
@@ -33,6 +35,7 @@ module.exports = plugin.defineWindow((ctx) => {
 	let sleeping = false;
 	let woken = false;
 	let routeGated = false;
+	let beat = 0;
 
 	// Route-gated animation: App.Route() (1.22) names the screen actually on screen, so the loop
 	// can sleep outside Signal's screens; RouteChanged or a slot render wakes it. Hosts without Route keep the
@@ -98,6 +101,7 @@ module.exports = plugin.defineWindow((ctx) => {
 		composer: ctx.GetService("Composer"),
 		server: ctx.GetService("Server"),
 		app: app,
+		backdrop: backdrop,
 	});
 
 	prefs.Changed.Connect(() => {
@@ -107,8 +111,10 @@ module.exports = plugin.defineWindow((ctx) => {
 		changed.Fire();
 	});
 
-	// One driver: 30 fps for the ink mist while Home or New session was just drawn, a tick a
-	// second under reduced motion (clock and "ago" times), an idle 2 Hz check otherwise. With a
+	// One driver, two beats. The moving field is repainted 60 times a second straight into its
+	// surface, without rebuilding the block around it. The block itself (numbers, clock, "ago" times)
+	// is rebuilt twice a second, or 30 times while a session works and its square breathes. A tick a
+	// second under reduced motion, an idle 2 Hz check otherwise. With a
 	// route it naps (a route check every 0.25 s, no ticks) while Signal's screens are off screen.
 	task.spawn(async () => {
 		while (running) {
@@ -133,8 +139,13 @@ module.exports = plugin.defineWindow((ctx) => {
 			const reduced = p.respectReducedMotion && app.ReducedMotion();
 			const shown = (p.newSession && signal.draftVisible()) || (p.home && signal.homeVisible()) || signal.previewVisible();
 			if (shown && !reduced) {
-				tick.Fire();
-				await task.wait(1 / 30);
+				beat += 1;
+				if (signal.wantsFrames() ? beat % 2 === 0 : beat % 30 === 0) {
+					tick.Fire();
+				} else {
+					signal.paint();
+				}
+				await task.wait(1 / 60);
 			} else if (shown) {
 				tick.Fire();
 				await task.wait(1);
@@ -148,6 +159,7 @@ module.exports = plugin.defineWindow((ctx) => {
 		running = false;
 		sleeping = false;
 		signal.reset();
+		backdrop.dispose();
 	});
 
 	ctx.AddSlot({

@@ -47,6 +47,39 @@ check("resolve fills defaults and clamps", () => {
   assert.equal(out.fadeSeconds, 0);
   assert.ok(utf8.byteLength(out.userName) <= 40);
 });
+check("theme and moving field are independent", () => {
+  for (const theme of prefs.THEMES) {
+    const out = prefs.resolve({ theme: theme, homeMotion: "swarm", draftMotion: "none" });
+    assert.deepEqual([out.theme, out.homeMotion, out.draftMotion], [theme, "swarm", "none"]);
+  }
+  assert.equal(prefs.resolve({ theme: "none" }).theme, "ink");
+});
+check("every theme has a name in both locales", () => {
+  for (const f of ["en.json", "es.json"]) {
+    const words = JSON.parse(fs.readFileSync(path.join(__dirname, "..", "locales", f), "utf8"));
+    for (const id of prefs.THEMES) assert.ok(words["theme." + id], f + " " + id);
+  }
+});
+check("the big number has a value and a name for every choice", () => {
+  const Center = require("../center.js");
+  const words = ["en.json", "es.json"].map((f) => JSON.parse(fs.readFileSync(path.join(__dirname, "..", "locales", f), "utf8")));
+  const s = { today: { tokens: 5, count: 2, cost: 1 }, cur: { tokens: 50, count: 20, cost: 10 }, streak: 7 };
+  let go = { status: "ready", remaining: 6, tightest: { key: "monthly" } };
+  const asked = new Set();
+  const kit = { compact: (n) => "c" + n, money: (n) => "$" + n, t: (k) => { asked.add(k); return k; }, time: () => "20:50", limits: () => go };
+  const text = (id, on = s) => Center.value(id, on, kit).text;
+  const want = { tokens: "c5", sessions: "2", cost: "$1", tokensWeek: "c50", sessionsWeek: "20", costWeek: "$10", streak: "7", limits: "6%", clock: "20:50", none: "" };
+  assert.deepEqual(Object.keys(want).sort(), [...prefs.CENTERS].sort());
+  for (const id of prefs.CENTERS) {
+    assert.equal(text(id), want[id], id);
+    for (const w of words) assert.ok(w["center." + id], id);
+  }
+  for (const status of ["loading", "none", "error"]) { go = { status: status }; assert.equal(text("limits"), "–"); }
+  const quiet = { today: { tokens: 0, count: 0, cost: 0 }, cur: { tokens: 0, count: 3, cost: 0 }, streak: 0 };
+  assert.equal(text("tokens", quiet), "0");
+  assert.equal(text("tokensWeek", quiet), "3");
+  for (const k of asked) for (const w of words) assert.ok(w[k], "no text for " + k);
+});
 check("resolve survives junk", () => {
   assert.doesNotThrow(() => prefs.resolve(undefined));
   assert.doesNotThrow(() => prefs.resolve({ motionIntensity: "abc" }));
@@ -59,7 +92,7 @@ check("locales have the same keys", () => {
 check("manifest declares contract 1.22", () => {
   const toml = fs.readFileSync(path.join(__dirname, "..", "plugin.toml"), "utf8");
   assert.match(toml, /^contract = "1\.22"\r?$/m);
-  assert.match(toml, /^version = "0\.5\.1"\r?$/m);
+  assert.match(toml, /^version = "0\.6\.0"\r?$/m);
 });
 check("routeShowsSignal gates on Signal screens", () => {
   const Signal = require("../signal.js");
@@ -94,6 +127,21 @@ check("hourly history round-trips and filters old readings", () => {
   assert.deepEqual(Signal.parseHourly(junk, nowMs), [{ t: nowMs - 2000, used: 40 }]);
   assert.deepEqual(Signal.parseHourly("not json", nowMs), []);
   assert.deepEqual(Signal.parseHourly("null", nowMs), []);
+});
+check("settings show one screen at a time", () => {
+  const Settings = require("../settings.js");
+  const env = {
+    ctx: { CreateEditor: () => ({ Text: () => "", SetText: () => {}, Changed: { Connect: () => {} } }) },
+    prefs: { Get: () => ({ ...prefs.DEFAULTS }) }, patch: () => {}, t: (key) => key, editors: {},
+    previewScreen: "home", previewChanged: { Version: () => 0, Fire: () => {} }, preview: () => null, onReset: () => {},
+  };
+  const rows = () => { calls.length = 0; Settings.render(null, env); return calls.filter((c) => c.name === "settingsRow").map((c) => c.props.id); };
+  const home = rows();
+  assert.ok(home.includes("signal.homeW6") && !home.includes("signal.draftCenter"));
+  env.previewScreen = "draft";
+  const draft = rows();
+  assert.ok(draft.includes("signal.draftCenter") && !draft.includes("signal.homeW1"));
+  assert.ok(home.includes("signal.theme") && draft.includes("signal.theme"));
 });
 check("settings use native sliders for numeric style rows", () => {
   calls.length = 0;

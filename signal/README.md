@@ -55,7 +55,8 @@ window puts the number on top with the cards in two columns. **Rows › First ro
 
 The page is native Settings. The preview is a miniature map of the real screen — three columns on Home, four
 on New session, the flank beside the number there — and it follows the theme, Depth, Separators and the
-background as you change them. The Style rows sit directly under it.
+background as you change them. **Home** and **New session** are two tabs over the preview: only the chosen screen's
+rows show.
 
 ### Twenty-two widgets, six slots
 
@@ -66,14 +67,21 @@ activity grid, hour rhythm, tokens, streak, clock, recent sessions, context wind
 states, weekday, projects, today's timeline, month calendar, pace, model bars, spend bars, Go limits and the 5-hour history — and `None` leaves a slot empty. Every card uses the same anatomy and the same width, so a mixed grid
 reads as one calm surface.
 
-### Three themes over one layout
+### Themes over one layout
 
 ![Themes](docs/images/themes.png)
 
-`Ink` is the monochrome e-ink look. `Aurora` puts a drifting colour wash under the living field and glass in
+`None` adds no colour: the monochrome e-ink look. `Aurora` puts a drifting colour wash under the living field and glass in
 the cards the page shows through. `Lava lamp` keeps the glass and swaps the wash for warm wax blobs that rise,
-sink and melt together. Type, sizes and placement are the same in all three, so switching themes never moves
+sink and melt together. `Blood` moves the same way, as a thick dark red liquid with a wet shine. `Hyperjump` is
+the jump to light speed, calm: the lines stand still and a slow glint runs out along each. `Starfield`
+is a living night sky; with Minimal Pond a ship drops out of hyperspace, crosses it and leaves. Type, sizes and
+placement are the same in all of them, and the living field is a setting of its own, so switching themes never moves
 a widget.
+
+With Minimal Pond (our wallpaper plugin, not published yet) on, Signal hands its light over and Pond paints it together
+with the photo, across the whole page and behind text and cards. Without it Signal paints everything itself, inside
+its own block, as in the picture above.
 
 ## Installation
 
@@ -149,7 +157,8 @@ reload step.
 
 - **Home** shows the block above the session list; **New session** shows the field under the composer. Each is
   one switch in Settings › Signal, and the **Toggle Signal** command flips both.
-- **The centre number** on each screen is tokens, sessions, spend, or nothing so the widgets carry the hero
+- **The centre number** on each screen is tokens, sessions or spend (today or the last 7 days), the day streak,
+  what is left of OpenCode Go, the clock, or nothing so the widgets carry the hero
   alone. New session can put its widgets beside the number (the flank) or under it, and Home always stacks
   them. **Rows** on New session shows every card or only the first row, for short windows.
 - **The session square** glows in the status colour while sessions think, then fades to grey after the number
@@ -201,6 +210,8 @@ preferences in Rune's plugin store, and sends nothing anywhere. Full detail: [PR
 | --- | --- |
 | `plugin.toml` | Manifest: id `signal`, contract `1.22`, store `prefs`; no `entry` key |
 | `init.js` | Window half: preferences, the route-gated animation driver, the two slots, the settings page and the two commands |
+| `center.js` | What the big number says for each choice |
+| `backdrop.js` | The link with Minimal Pond: what Signal hands over while a wallpaper is on |
 | `signal.js` | The Home block and the New session screen: scan, hero, centre number, living backgrounds, hourly-history persistence |
 | `settings.js` | Settings › Signal page (native sliders included) and its live preview |
 | `widgets.js` | The twenty-two widget blocks; each one is a `define({ ... })` with an id, an icon and a render |

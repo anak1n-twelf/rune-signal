@@ -1,5 +1,24 @@
 # Changelog
 
+## 0.6.0 - 2026-12-21
+
+- **New `Hyperjump` theme**: the jump to light speed, calm. The lines stand still and a slow glint runs out along
+  each one; it picks up a little while sessions think.
+- **New `Starfield` theme**: a living night sky. On its own it is a quiet sky; with Minimal Pond, a ship
+  drops out of hyperspace, crosses it and leaves.
+- **Shorter settings**: Home and New session are two tabs over the preview, and only the chosen one shows.
+  The widget rows sit in the middle of their lines again.
+- **Six more choices for the big number**: tokens, sessions and spend of the last 7 days, the day streak, what is
+  left of the OpenCode Go window that runs out first, and the clock.
+- **The `Ink` theme is now called `None`**, which is what it does: no colour. The moving field stays a setting of its
+  own on each screen.
+- **New `Blood` theme**: lava's drops as a thick dark red liquid, with depth and a wet highlight.
+- **Works with Minimal Pond instead of over it** (our wallpaper plugin, not published yet). While Pond paints a wallpaper, Signal describes its light
+  (aurora, lava, ink clouds) in the contract `signal.light` and Pond paints it with the wallpaper, across the whole
+  page; the dots and lines go in the key colour Pond asks for and the cards in one flat colour that Pond turns to
+  glass. Without Pond, Signal paints everything itself, as before.
+- The field moves at up to 60 frames a second without rebuilding the block, which is redrawn twice a second.
+
 ## 0.5.1 - 2026-12-19
 
 - **The animation no longer falls asleep on Home and New session.** In 0.5.0 the loop slept off Signal's screens

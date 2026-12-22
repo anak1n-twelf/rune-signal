@@ -16,6 +16,7 @@
 const ui = require("@opencode/ui");
 const Widgets = require("./widgets");
 const Prefs = require("./prefs");
+const Center = require("./center");
 
 const M = {};
 
@@ -983,23 +984,18 @@ function newSignal(env) {
 		return "evening";
 	}
 
-	// What the big number says: tokens (falls back to sessions until the server answers),
-	// sessions, spend, or nothing at all so the widgets carry the hero alone.
+	// What the big number says; center.js has the choices.
 	function centerValue(p, s, screen) {
-		let mode = screen === "home" ? p.homeCenter : p.draftCenter;
-		if (mode === "tokens" && s.today.tokens <= 0) {
-			mode = "sessions";
-		}
-		if (mode === "tokens") {
-			return { mode: mode, text: compact(s.today.tokens), label: t("signal.tokensToday") };
-		}
-		if (mode === "cost") {
-			return { mode: mode, text: money(s.today.cost), label: t("signal.costToday") };
-		}
-		if (mode === "sessions") {
-			return { mode: mode, text: String(s.today.count), label: t("signal.sessionsTodayLower") };
-		}
-		return { mode: mode, text: "", label: "" };
+		return Center.value(screen === "home" ? p.homeCenter : p.draftCenter, s, {
+			compact: compact,
+			money: money,
+			t: t,
+			time: () => localParts(now(), s.offset).map(pad2).join(":"),
+			limits: () => {
+				state.limitsWanted = now();
+				return limitsFor(now());
+			},
+		});
 	}
 
 	function greeting(p, hour) {
@@ -1215,6 +1211,11 @@ function newSignal(env) {
 		if (!state.depth) {
 			return content;
 		}
+		const over = handedOver();
+		if (over) {
+			// One opaque plate in the colour agreed with Pond, which draws the glass there.
+			return ui.box({ w: CELL_W + PLATE_PX * 2, radius: PLATE_RADIUS, fill: over.card, border: "border-weak", shadow: "floating", px: PLATE_PX, py: PLATE_PY }, [content]);
+		}
 		const glassed = state.glass;
 		const lift = { pin: { left: 0, top: 0, right: 0, bottom: 0 }, radius: PLATE_RADIUS };
 		// Dark themes lift the plate a step above the page; light ones stay paper white.
@@ -1311,8 +1312,57 @@ function newSignal(env) {
 	// merge under the field instead of the cool washes.
 	const LAVA = [parseHex("#FF6A1A"), parseHex("#FF2E63"), parseHex("#FFB020"), parseHex("#FF4D2E"), parseHex("#E0307A")];
 
+	// `blood` moves like lava, but as a thick dark liquid with a wet shine instead of a glow.
+	const BLOOD = [parseHex("#9A0A10"), parseHex("#7E060D"), parseHex("#A80D14"), parseHex("#88080F"), parseHex("#A00B16")];
+
+	// `jump` is the jump to light speed, calm: lines that meet behind the number and stand still, while
+	// a slow glint runs out along each. Nothing in the picture travels, so it does not make you dizzy.
+	const JUMP = [parseHex("#E2EEFF"), parseHex("#86B6FF"), parseHex("#4480FF")];
+	// `stars` is a living night sky: twinkling stars that slide by. Pond adds the ships that come and go.
+	const STARS = [parseHex("#E2EEFF"), parseHex("#86A6D8"), parseHex("#3C5CA0")];
+	const PALETTES = { aurora: AURORA, lava: LAVA, blood: BLOOD, jump: JUMP, stars: STARS };
+	const LIGHT_AMOUNT = { aurora: 0.345, lava: 0.47, blood: 1, jump: 0.9, stars: 1 }; // the strength each wash has when painted here
+
+	// Pond is painting the window: it takes the light, and the page only holds what sits on it.
+	function handedOver() {
+		return env.backdrop ? env.backdrop.active() : null;
+	}
+	const css = (rgb) => "#" + rgb.map((v) => clamp(Math.floor(v), 0, 255).toString(16).padStart(2, "0")).join("");
+	function offerLight(p, kind, busy, still) {
+		if (!env.backdrop) {
+			return;
+		}
+		const palette = PALETTES[p.theme] ?? [];
+		env.backdrop.offer({
+			v: 1,
+			kind: palette.length > 0 ? p.theme : "none",
+			palette: palette.map(css),
+			strength: (LIGHT_AMOUNT[p.theme] ?? 0) * state.intensity,
+			mist: kind === "aurora" ? 0.22 * state.intensity : 0,
+			ink: css(pickColor(p.motionColor, p.motionHex)),
+			busy: busy,
+			still: still,
+		});
+	}
+
+	// The themes made of blobs that rise, sink and merge.
+	function melts(p) {
+		return p.theme === "lava" || p.theme === "blood";
+	}
+
 	function hasGlass(p) {
-		return p.theme === "aurora" || p.theme === "lava";
+		return PALETTES[p.theme] !== undefined;
+	}
+
+	// The theme's light when nobody else paints it: the image behind the field.
+	function ownLight(p, key, still, aspect, tall, busy) {
+		if (p.theme === "jump") {
+			return jump(key, state.intensity, still, tall, busy);
+		}
+		if (p.theme === "stars") {
+			return stars(key, state.intensity, still, tall, busy);
+		}
+		return melts(p) ? lava(key, state.intensity, still, aspect, p.theme === "blood") : wash(key, state.intensity, still);
 	}
 
 	// The glass a card sits on: the theme's surface, mostly opaque, with a hairline edge.
@@ -1571,7 +1621,27 @@ function newSignal(env) {
 		{ x: 0.86, r: 0.12, rate: 0.15, phase: 3.4, sway: 0.04 },
 	];
 
-	function lava(key, strength, still, aspect) {
+	// One pixel of a thick wet liquid: a drop is a dome (1 - 1/f) whose slope gives the shine. Bright
+	// red where it is thin, almost black where it is deep. Minimal Pond's shader draws the same.
+	function wet(r, g, b, f, sx, sy, maxA) {
+		const edge = clamp((f - 0.93) / 0.15, 0, 1);
+		const alpha = clamp(edge * edge * (3 - 2 * edge) * maxA, 0, 255);
+		if (alpha < 1) {
+			return 0;
+		}
+		const nx = (sx / (f * f)) * 0.16;
+		const ny = (sy / (f * f)) * 0.16;
+		const long = Math.sqrt(nx * nx + ny * ny + 1);
+		const d = clamp((1 - 1 / Math.max(f, 1) - 0.05) / 0.7, 0, 1);
+		const rim = clamp((f - 1) / 0.16, 0, 1);
+		const deep = (0.92 - 0.56 * d * d * (3 - 2 * d)) * (0.45 + 0.55 * rim);
+		const shine = 110 * Math.pow(Math.max((1 - 0.42 * nx - 0.6 * ny) / (long * 1.24), 0), 110);
+		const c = (x, k) => Math.floor(clamp(x * deep + shine * k, 0, 255));
+		return c(r, 1) + c(g, 0.8) * 256 + c(b, 0.78) * 65536 + Math.floor(alpha) * 16777216;
+	}
+
+	function lava(key, strength, still, aspect, blood) {
+		const palette = blood ? BLOOD : LAVA;
 		const LAVA_W = 96;
 		const LAVA_H = 64;
 		const s = surface("lava:" + key, LAVA_W, LAVA_H);
@@ -1579,12 +1649,14 @@ function newSignal(env) {
 			return null;
 		}
 		const time = still ? 3.1 : osClock() * 0.45;
-		const maxA = (theme.IsDark() ? 120 : 64) * strength;
+		const maxA = (blood ? 200 : theme.IsDark() ? 120 : 64) * strength;
 		const buf = s.buf;
 		const n = LAVA_BLOBS.length;
 		const bx = [];
 		const by = [];
 		const r2 = [];
+		const run = [];
+		const way = [];
 		for (let i = 0; i < n; i++) {
 			const b = LAVA_BLOBS[i];
 			bx[i] = b.x + b.sway * Math.sin(time * 0.3 + b.phase * 1.7);
@@ -1594,6 +1666,9 @@ function newSignal(env) {
 			// A short strip (New session) would shrink them to dots: half again as big there.
 			const r = aspect > 2 ? b.r * 1.5 : b.r;
 			r2[i] = r * r;
+			// A heavy drop leaves a tail while it travels and rounds off where it rests.
+			run[i] = blood ? 1 - Math.abs(t) : 0;
+			way[i] = Math.cos(time * b.rate + b.phase) > 0 ? -1 : 1;
 		}
 		for (let y = 0; y <= LAVA_H - 1; y++) {
 			const v = (y + 0.5) / LAVA_H;
@@ -1603,15 +1678,29 @@ function newSignal(env) {
 				let g = 0;
 				let b = 0;
 				let f = 0;
+				let sx = 0;
+				let sy = 0;
 				for (let i = 0; i < n; i++) {
 					// The surface is stretched over the block: scale x by its aspect to keep blobs round.
-					const dx = (u - bx[i]) * aspect;
-					const dy = v - by[i];
+					let dx = (u - bx[i]) * aspect;
+					let dy = v - by[i];
+					if (blood) {
+						const q = clamp((-dy * way[i]) / 0.3, 0, 1);
+						const tail = q * q * (3 - 2 * q) * run[i];
+						dx *= 1 + 1.1 * tail;
+						dy /= 1 + 0.25 * run[i] + 1.1 * tail;
+					}
 					const k = r2[i] / (dx * dx + dy * dy + 0.0004);
-					r += LAVA[i][0] * k;
-					g += LAVA[i][1] * k;
-					b += LAVA[i][2] * k;
+					sx += (dx * k * k) / r2[i];
+					sy += (dy * k * k) / r2[i];
+					r += palette[i][0] * k;
+					g += palette[i][1] * k;
+					b += palette[i][2] * k;
 					f += k;
+				}
+				if (blood) {
+					writeu32(buf, (y * LAVA_W + x) * 4, wet(r / f, g / f, b / f, f, sx, sy, maxA * washFade(u, v)));
+					continue;
 				}
 				const solid = clamp((f - 0.75) / 0.35, 0, 1);
 				const body = solid * solid * (3 - 2 * solid);
@@ -1629,6 +1718,93 @@ function newSignal(env) {
 			}
 		}
 		images.UpdateRgba(s.id, buf, LAVA_W, LAVA_H);
+		return s.id;
+	}
+
+	const STAR_COUNT = 170;
+	function stars(key, strength, still, tall, busy) {
+		const W = 560;
+		const H = tall ? 400 : 180;
+		const s = surface("stars:" + key, W, H);
+		if (!s) {
+			return null;
+		}
+		if (!state.stars) {
+			const rnd = seeded(1138);
+			const list = [];
+			for (let i = 0; i < STAR_COUNT; i++) {
+				const near = rnd();
+				list.push({ x: rnd(), y: rnd(), pace: 0.6 + 0.9 * near, lit: 0.2 + 0.8 * near * near, beat: 0.5 + rnd(), at: rnd() * 6, rgb: STARS[i % 3 === 0 ? 1 : 0] });
+			}
+			state.stars = { list: list, time: 40, speed: 1, last: osClock() };
+		}
+		const j = state.stars;
+		const clock = osClock();
+		const dt = clamp(clock - j.last, 0, 0.1);
+		j.last = clock;
+		j.speed += ((busy ? 1.5 : 1) - j.speed) * Math.min(dt * 1.5, 1);
+		j.time += still ? 0 : dt * 0.4 * j.speed;
+		const buf = s.buf;
+		buf.fill(0);
+		const maxA = 230 * strength;
+		const word = (c) => Math.floor(c[0]) + Math.floor(c[1]) * 256 + Math.floor(c[2]) * 65536;
+		for (const st of j.list) {
+			const x = Math.floor(fmod(st.x + j.time * 0.004 * st.pace, 1) * W);
+			const y = Math.floor(st.y * H);
+			const a = st.lit * 0.6 * (0.7 + 0.3 * Math.sin(j.time * st.beat * 2 + st.at)) * maxA * washFade(x / W, y / H);
+			plot(buf, W, H, word(st.rgb), x, y, a);
+		}
+		images.UpdateRgba(s.id, buf, W, H);
+		return s.id;
+	}
+
+	const JUMP_LINES = 130;
+	function jump(key, strength, still, tall, busy) {
+		const W = 560;
+		const H = tall ? 400 : 180;
+		const s = surface("jump:" + key, W, H);
+		if (!s) {
+			return null;
+		}
+		if (!state.jump) {
+			const rnd = seeded(1977);
+			const lines = [];
+			for (let i = 0; i < JUMP_LINES; i++) {
+				const angle = ((i + 0.2 + 0.6 * rnd()) / JUMP_LINES) * Math.PI * 2;
+				lines.push({ dx: Math.cos(angle), dy: Math.sin(angle), at: rnd(), rate: 0.13 + 0.07 * rnd(), pull: 0.8 + 0.5 * rnd(), lit: 0.35 + 0.65 * rnd(), rgb: JUMP[i % 3] });
+			}
+			state.jump = { lines: lines, time: 40, speed: 1, last: osClock() };
+		}
+		const j = state.jump;
+		const clock = osClock();
+		const dt = clamp(clock - j.last, 0, 0.1);
+		j.last = clock;
+		j.speed += ((busy ? 1.5 : 1) - j.speed) * Math.min(dt * 1.5, 1);
+		j.time += still ? 0 : dt * 0.4 * j.speed;
+		const buf = s.buf;
+		buf.fill(0);
+		const maxA = (theme.IsDark() ? 210 : 130) * strength;
+		// Measured in points of the block, so the lines keep their pace in a short strip.
+		const size = 420;
+		const reach = Math.hypot(W, H) / 2;
+		for (const l of j.lines) {
+			const base = Math.floor(l.rgb[0]) + Math.floor(l.rgb[1]) * 256 + Math.floor(l.rgb[2]) * 65536;
+			for (let d = 0.08 * size; d < reach; d += 0.8) {
+				const x = W / 2 + l.dx * d;
+				const y = H / 2 + l.dy * d;
+				if (x < 0 || y < 0 || x >= W || y >= H) {
+					break;
+				}
+				const r = d / size;
+				const behind = fmod(l.at + j.time * l.rate - (Math.log(r / 0.07) / 2.96) * l.pull, 1);
+				const glint = clamp(behind / 0.05, 0, 1) * Math.exp(-behind * 4.2);
+				const a = (0.1 + 0.9 * glint) * l.lit * clamp((r - 0.08) / 0.3, 0, 1) * maxA * washFade(x / W, y / H);
+				if (a >= 1) {
+					plot(buf, W, H, base, Math.floor(x), Math.floor(y), a);
+				}
+			}
+		}
+		images.UpdateRgba(s.id, buf, W, H);
 		return s.id;
 	}
 
@@ -2515,18 +2691,32 @@ function newSignal(env) {
 		return s.id;
 	}
 
-	function background(key, kind, p, busy, still, tall) {
+	// The field runs on a clock of its own that adds up small steps: when a session starts working it
+	// speeds up little by little instead of jumping to another place.
+	function flow(busy, still) {
+		const at = osClock();
+		const f = state.flow || (state.flow = { time: at * 0.6, speed: 0.6, last: at });
+		const dt = clamp(at - f.last, 0, 0.1);
+		f.last = at;
+		f.speed += ((busy ? 1.5 : 0.6) - f.speed) * Math.min(dt * 1.5, 1);
+		f.time += dt * f.speed;
+		return still ? 3 : f.time;
+	}
+
+	function background(key, kind, p, busy, still, tall, over) {
 		// Canvas shaped like the block it fills, so dots stay round: wide beside the number, taller under it.
 		state.bgW = 560;
 		state.bgH = tall ? 400 : 180;
 		state.bgAspect = (state.bgW / state.bgH) * 0.77;
-		if (kind === "none") {
+		// The ink clouds are a light, not a drawing: Pond paints them.
+		if (kind === "none" || (over && kind === "aurora")) {
 			return null;
 		}
 		const clock = osClock();
-		const time = still ? 3 : clock * (busy ? 1.5 : 0.6);
-		const strength = ((busy && !still ? 0.85 + 0.15 * Math.sin(clock * 3) : 0.8) * p.motionIntensity) / 100;
-		const [r, g, b] = pickColor(p.motionColor, p.motionHex);
+		const time = flow(busy, still);
+		const fade = over ? over.fade : 1;
+		const strength = (((busy && !still ? 0.85 + 0.15 * Math.sin(clock * 3) : 0.8) * p.motionIntensity) / 100) * fade;
+		const [r, g, b] = over ? over.key : pickColor(p.motionColor, p.motionHex);
 		if (kind === "swarm") {
 			return swarm(key, time, strength, r, g, b, still);
 		} else if (kind === "contours") {
@@ -2715,14 +2905,16 @@ function newSignal(env) {
 				]),
 			);
 		}
-		if (centerNow.mode !== "sessions") {
-			fact(String(s.today.count), t("signal.factSessions"));
+		const week = centerNow.span === "week";
+		const span = week ? s.cur : s.today;
+		if (centerNow.hides !== "sessions") {
+			fact(String(span.count), t("signal.factSessions"));
 		}
-		if (s.streak > 0) {
+		if (s.streak > 0 && centerNow.hides !== "streak") {
 			fact(String(s.streak) + "d", t("signal.factStreak"));
 		}
-		if (s.today.cost > 0 && centerNow.mode !== "cost") {
-			fact(money(s.today.cost), t("signal.factCost"));
+		if (span.cost > 0 && centerNow.hides !== "cost") {
+			fact(money(span.cost), t(week ? "signal.factSpent" : "signal.factCost"));
 		}
 		const parts = [
 			label(centerNow.label, sizes.label),
@@ -2748,6 +2940,24 @@ function newSignal(env) {
 			]),
 		);
 		return ui.col({ minW: sizes.minW, align: "center", justify: "center", gap: sizes.colGap }, parts);
+	}
+
+	// The moving part of a screen, drawn into its surfaces. Called when the block is built and, between
+	// builds, by paint() on every frame: the surfaces on screen change in place.
+	function paintScene(sc) {
+		const over = handedOver();
+		const aspect = (560 / (sc.tall ? 400 : 180)) * 0.77;
+		const wide = state.glass && !over;
+		return {
+			wash: wide ? ownLight(sc.p, sc.screen, sc.still, aspect, sc.tall, sc.busy) : null,
+			field: background(sc.screen, sc.kind, sc.p, sc.busy, sc.still, sc.tall, over),
+		};
+	}
+	function paint() {
+		const sc = state.scene;
+		if (sc && !state.disposed && now() - sc.at < 1500) {
+			paintScene(sc);
+		}
 	}
 
 	function hero(s, screen, p, view, nowMs) {
@@ -2803,13 +3013,16 @@ function newSignal(env) {
 		const body = [];
 		const kind = screen === "home" ? p.homeMotion : p.draftMotion;
 		const tall = !(flank && ws.length === 2);
-		if (state.glass) {
-			const id = p.theme === "lava" ? lava(screen, state.intensity, still, (560 / (tall ? 400 : 180)) * 0.77) : wash(screen, state.intensity, still);
-			if (id) {
+		offerLight(p, kind, busy, still);
+		state.scene = { screen: screen, kind: kind, p: p, busy: busy, still: still, tall: tall, at: now() };
+		const drawn = paintScene(state.scene);
+		if (drawn.wash) {
+			const id = drawn.wash;
+			{
 				body.push(ui.image({ image: id, w: "full", h: "full", fit: "fill", pin: { left: 0, top: 0, right: 0, bottom: 0 } }));
 			}
 		}
-		const bg = background(screen, kind, p, busy, still, tall);
+		const bg = drawn.field;
 		if (bg) {
 			body.push(
 				ui.image({
@@ -3033,6 +3246,29 @@ function newSignal(env) {
 		return ui.col({ w: "full", align: "center", gap: 12 }, parts);
 	}
 
+	// The preview paints its own light, so Minimal Pond must leave it alone: it is told while the
+	// preview shows, and the preview stands between the two strips Pond looks for.
+	function previewFrame() {
+		const frame = env.backdrop ? env.backdrop.frame() : null;
+		if (frame === null || state.previewTold) {
+			return frame;
+		}
+		state.previewTold = true;
+		const say = (on) => env.backdrop.offer({ v: 1, kind: "none", palette: [], strength: 0, mist: 0, ink: "#000000", busy: false, still: true, preview: on });
+		say(true);
+		task.spawn(async () => {
+			while (!state.disposed && now() - (state.lastPreview ?? 0) < 1500) {
+				await task.wait(0.3);
+			}
+			state.previewTold = false;
+			// A screen drawn since then has already described its own light.
+			if (!state.disposed && now() - state.lastHome > 1500 && now() - state.lastDraft > 1500) {
+				say(false);
+			}
+		});
+		return frame;
+	}
+
 	function preview(p, view, screen) {
 		tick.Version();
 		changed.Version();
@@ -3049,7 +3285,7 @@ function newSignal(env) {
 		} else {
 			const kind = screen === "home" ? p.homeMotion : p.draftMotion;
 			if (state.glass) {
-				const washId = p.theme === "lava" ? lava("preview", state.intensity, still, 2.2) : wash("preview", state.intensity, still);
+				const washId = ownLight(p, "preview", still, 2.2, false, s.busy > 0);
 				if (washId) {
 					kids.push(ui.image({ image: washId, w: "full", h: "full", fit: "fill", pin: { left: 0, top: 0, right: 0, bottom: 0 } }));
 				}
@@ -3059,6 +3295,13 @@ function newSignal(env) {
 				kids.push(ui.image({ image: field, w: "full", h: "full", fit: "fill", pin: { left: 0, top: 0, right: 0, bottom: 0 } }));
 			}
 			kids.push(miniBody(p, s, nowMs, screen, still));
+		}
+		const frame = previewFrame();
+		if (frame !== null) {
+			kids.push(ui.box({ w: 3, fill: ui.hex(frame[0]), pin: { left: 0, top: 0, bottom: 0 } }));
+			kids.push(ui.box({ w: 3, fill: ui.hex(frame[1]), pin: { right: 0, top: 0, bottom: 0 } }));
+			// A shade off the page's colour, so nothing in the preview reads as bare page.
+			return ui.box({ w: "full", fill: ui.hex("#0F1116"), clip: true, px: 16, py: 14 }, kids);
 		}
 		return ui.box({ w: "full", radius: 12, border: "border-weak", fill: "bg-base", clip: true, px: 16, py: 14 }, kids);
 	}
@@ -3075,6 +3318,8 @@ function newSignal(env) {
 		state.rain = null;
 		state.trails = null;
 		state.synapse = null;
+		state.jump = null;
+		state.stars = null;
 		state.cache = null;
 		state.disposed = true;
 	}
@@ -3084,6 +3329,9 @@ function newSignal(env) {
 		newSession: newSession,
 		reset: reset,
 		preview: preview,
+		paint: paint,
+		// Something in the block itself moves: a session is working, its square fades, or a preview shows.
+		wantsFrames: () => state.busyNow === true || now() - (state.lastBusyAt ?? 0) < 15000 || now() - (state.lastPreview ?? 0) < 1500,
 		previewVisible: () => {
 			return now() - (state.lastPreview ?? 0) < 1500;
 		},
