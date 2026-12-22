@@ -79,7 +79,10 @@ vivo y cristal en las tarjetas que la página deja ver. `Lava lamp` mantiene el 
 gotas de cera cálidas que suben, bajan y se funden. `Blood` (Sangre) se mueve igual, como un líquido rojo oscuro,
 espeso y con brillo húmedo. `Hyperjump` (Hipersalto) es el salto a la velocidad de la luz, en calma: las líneas
 no se mueven y un destello lento recorre cada una. `Starfield` (Cielo estrellado) es
-un cielo nocturno vivo; con Minimal Pond, una nave sale del hiperespacio, lo cruza y se va. El tipo, los tamaños y la colocación son iguales en todos, así que cambiar de tema nunca mueve un widget.
+un cielo nocturno vivo donde una nave llega, lo cruza y se va. El tipo, los tamaños y la colocación son iguales en todos, así que cambiar de tema nunca mueve un widget.
+
+La nave es un Destructor Estelar de Star Wars, © Lucasfilm Ltd. Aquí es un guiño de fans, no la cubre la licencia MIT
+de este plugin, y Signal no tiene relación con Lucasfilm ni con Disney.
 
 Con Minimal Pond activo (nuestro plugin de wallpaper, aún sin publicar), Signal le cede su luz y Pond la pinta junto con la foto,
 en toda la página y detrás del texto y las tarjetas. Sin él, Signal lo pinta todo dentro de su propio bloque, como
@@ -214,6 +217,8 @@ preferencias en el store de plugins de Rune y no envía nada a ningún sitio. De
 | --- | --- |
 | `plugin.toml` | Manifiesto: id `signal`, contrato `1.22`, store `prefs`; sin clave `entry` |
 | `init.js` | Mitad de ventana: preferencias, el driver de animación guiado por ruta, los dos slots, la página de ajustes y los dos comandos |
+| `light.js` | Cómo se dibujan los temas en toda la página (WGSL); se lo entrega a Minimal Pond |
+| `art.js` | La nave de `Starfield` |
 | `backdrop.js` | El enlace con Minimal Pond: lo que Signal cede mientras hay un wallpaper |
 | `signal.js` | El bloque de Home y la pantalla de New session: escaneo, hero, cifra central, fondos vivos y persistencia del historial horario |
 | `settings.js` | Página Settings › Signal (con sliders nativos) y su vista previa |

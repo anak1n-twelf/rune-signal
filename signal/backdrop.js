@@ -11,6 +11,8 @@ const M = {};
 
 M.FOLLOWS = "minimal-pond.backdrop";
 M.PROVIDES = "signal.light";
+// How that light is drawn (light.js) and its picture: the themes are Signal's, Pond only paints them.
+M.SCENE = "signal.scene";
 // Pond needs a moment to notice a screen that has just opened: the field waits, then comes up.
 const WAIT_MS = 600;
 const RISE_MS = 900;
@@ -43,10 +45,11 @@ M.fade = function (ms) {
 	return t * t * (3 - 2 * t);
 };
 
-M.create = function (ctx) {
+M.create = function (ctx, scene) {
 	let contracts = null;
 	let live = null;
 	let handle = null;
+	let sceneHandle = null;
 	let sent = "";
 	let openedAt = 0;
 	let drawnAt = 0;
@@ -55,6 +58,11 @@ M.create = function (ctx) {
 		live = contracts.Use(M.FOLLOWS);
 	} catch (_e) {
 		live = null;
+	}
+	try {
+		sceneHandle = scene && contracts !== null ? contracts.Provide(M.SCENE, scene) || null : null;
+	} catch (_e) {
+		sceneHandle = null;
 	}
 
 	// Pond's side of the deal while it is painting, else null. Asked on every frame.
@@ -119,9 +127,13 @@ M.create = function (ctx) {
 				if (handle !== null) {
 					handle.Withdraw();
 				}
+				if (sceneHandle !== null) {
+					sceneHandle.Withdraw();
+				}
 			} catch (_e) {
 				// the host drops it with the plugin
 			}
+			sceneHandle = null;
 			handle = null;
 			live = null;
 		},

@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.7.0 - 2026-12-21
+
+- **The themes are all Signal's.** How they look across the whole page (`light.js`) and the ship of `Starfield`
+  (`art.js`) now live here and are handed to Minimal Pond in the contract `signal.scene`; Pond only paints them.
+- **`Starfield` has its ship without Minimal Pond too**: it fades in, drifts across Signal's own block and leaves.
+
 ## 0.6.0 - 2026-12-21
 
 - **New `Hyperjump` theme**: the jump to light speed, calm. The lines stand still and a slow glint runs out along

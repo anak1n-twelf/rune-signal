@@ -16,6 +16,8 @@
 const ui = require("@opencode/ui");
 const Widgets = require("./widgets");
 const Prefs = require("./prefs");
+const Light = require("./light");
+const Art = require("./art");
 const Center = require("./center");
 
 const M = {};
@@ -1318,7 +1320,7 @@ function newSignal(env) {
 	// `jump` is the jump to light speed, calm: lines that meet behind the number and stand still, while
 	// a slow glint runs out along each. Nothing in the picture travels, so it does not make you dizzy.
 	const JUMP = [parseHex("#E2EEFF"), parseHex("#86B6FF"), parseHex("#4480FF")];
-	// `stars` is a living night sky: twinkling stars that slide by. Pond adds the ships that come and go.
+	// `stars` is a living night sky: twinkling stars that slide by. A ship comes, crosses it and leaves (see ship).
 	const STARS = [parseHex("#E2EEFF"), parseHex("#86A6D8"), parseHex("#3C5CA0")];
 	const PALETTES = { aurora: AURORA, lava: LAVA, blood: BLOOD, jump: JUMP, stars: STARS };
 	const LIGHT_AMOUNT = { aurora: 0.345, lava: 0.47, blood: 1, jump: 0.9, stars: 1 }; // the strength each wash has when painted here
@@ -1334,8 +1336,11 @@ function newSignal(env) {
 		}
 		const palette = PALETTES[p.theme] ?? [];
 		env.backdrop.offer({
-			v: 1,
-			kind: palette.length > 0 ? p.theme : "none",
+			v: 2,
+			kind: palette.length > 0 ? Light.KINDS[p.theme] : 0,
+			art: p.theme === "stars",
+			from: p.theme === "stars" ? Light.SCENE.from : null,
+			rest: p.theme === "stars" ? Light.SCENE.rest : null,
 			palette: palette.map(css),
 			strength: (LIGHT_AMOUNT[p.theme] ?? 0) * state.intensity,
 			mist: kind === "aurora" ? 0.22 * state.intensity : 0,
@@ -1756,6 +1761,29 @@ function newSignal(env) {
 		}
 		images.UpdateRgba(s.id, buf, W, H);
 		return s.id;
+	}
+
+	// The ship over Signal's own sky, on the sky's clock. The block is redrawn twice a second: it fades
+	// in and out and drifts so slowly that no step shows.
+	const SHIP_W = 170;
+	function ship(still) {
+		if (!state.ship) {
+			state.ship = images.Load(Art.SHIP, { maxSize: 512 });
+		}
+		if (!state.ship || !state.stars) {
+			return null;
+		}
+		const S = Light.SCENE;
+		const turn = still ? S.rest : state.stars.time;
+		const s = fmod((turn - S.from) / S.span + 8, 1) * S.seconds;
+		const seen = clamp((s - S.in) / 3, 0, 1) * clamp((S.out + 3 - s) / 3, 0, 1);
+		if (seen <= 0) {
+			return null;
+		}
+		return ui.row({ w: "full", h: "full", align: "center", justify: "center", pin: { left: 0, top: 0, right: 0, bottom: 0 } }, [
+			ui.box({ w: Math.max(272 - s, 0) }),
+			ui.image({ image: state.ship, w: SHIP_W, h: Math.floor((SHIP_W * Art.HEIGHT) / Art.WIDTH), fit: "contain", opacity: 0.6 * seen * Math.min(state.intensity, 1) }),
+		]);
 	}
 
 	const JUMP_LINES = 130;
@@ -3021,6 +3049,10 @@ function newSignal(env) {
 			{
 				body.push(ui.image({ image: id, w: "full", h: "full", fit: "fill", pin: { left: 0, top: 0, right: 0, bottom: 0 } }));
 			}
+			const craft = p.theme === "stars" ? ship(still) : null;
+			if (craft) {
+				body.push(craft);
+			}
 		}
 		const bg = drawn.field;
 		if (bg) {
@@ -3254,7 +3286,7 @@ function newSignal(env) {
 			return frame;
 		}
 		state.previewTold = true;
-		const say = (on) => env.backdrop.offer({ v: 1, kind: "none", palette: [], strength: 0, mist: 0, ink: "#000000", busy: false, still: true, preview: on });
+		const say = (on) => env.backdrop.offer({ v: 2, kind: 0, palette: [], strength: 0, mist: 0, ink: "#000000", busy: false, still: true, preview: on });
 		say(true);
 		task.spawn(async () => {
 			while (!state.disposed && now() - (state.lastPreview ?? 0) < 1500) {
@@ -3312,6 +3344,10 @@ function newSignal(env) {
 				images.Release(s.id);
 			}
 		}
+		if (state.ship) {
+			images.Release(state.ship);
+		}
+		state.ship = null;
 		state.surf = null;
 		state.swarm = null;
 		state.stars = null;

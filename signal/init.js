@@ -10,6 +10,8 @@ const Prefs = require("./prefs");
 const Signal = require("./signal");
 const Settings = require("./settings");
 const Backdrop = require("./backdrop");
+const Light = require("./light");
+const Art = require("./art");
 
 module.exports = plugin.defineWindow((ctx) => {
 	const i18n = ctx.GetService("I18n");
@@ -21,7 +23,7 @@ module.exports = plugin.defineWindow((ctx) => {
 	const layout = ctx.GetService("Layout");
 	const sessions = ctx.GetService("Sessions");
 	const models = ctx.GetService("Models");
-	const backdrop = Backdrop.create(ctx);
+	const backdrop = Backdrop.create(ctx, { v: 1, wgsl: Light.WGSL, art: Art.SHIP });
 
 	function t(key, args) {
 		return i18n.T(key, args);

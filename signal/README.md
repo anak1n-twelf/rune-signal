@@ -75,9 +75,12 @@ reads as one calm surface.
 the cards the page shows through. `Lava lamp` keeps the glass and swaps the wash for warm wax blobs that rise,
 sink and melt together. `Blood` moves the same way, as a thick dark red liquid with a wet shine. `Hyperjump` is
 the jump to light speed, calm: the lines stand still and a slow glint runs out along each. `Starfield`
-is a living night sky; with Minimal Pond a ship drops out of hyperspace, crosses it and leaves. Type, sizes and
+is a living night sky where a ship arrives, crosses and leaves. Type, sizes and
 placement are the same in all of them, and the living field is a setting of its own, so switching themes never moves
 a widget.
+
+The ship is a Star Destroyer from Star Wars, © Lucasfilm Ltd. It is fan art here, not covered by this plugin's MIT
+license, and Signal is not affiliated with Lucasfilm or Disney.
 
 With Minimal Pond (our wallpaper plugin, not published yet) on, Signal hands its light over and Pond paints it together
 with the photo, across the whole page and behind text and cards. Without it Signal paints everything itself, inside
@@ -211,6 +214,8 @@ preferences in Rune's plugin store, and sends nothing anywhere. Full detail: [PR
 | `plugin.toml` | Manifest: id `signal`, contract `1.22`, store `prefs`; no `entry` key |
 | `init.js` | Window half: preferences, the route-gated animation driver, the two slots, the settings page and the two commands |
 | `center.js` | What the big number says for each choice |
+| `light.js` | How the themes are drawn across the whole page (WGSL), handed to Minimal Pond |
+| `art.js` | The ship of `Starfield` |
 | `backdrop.js` | The link with Minimal Pond: what Signal hands over while a wallpaper is on |
 | `signal.js` | The Home block and the New session screen: scan, hero, centre number, living backgrounds, hourly-history persistence |
 | `settings.js` | Settings › Signal page (native sliders included) and its live preview |
