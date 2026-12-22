@@ -1,17 +1,17 @@
 #:schema ../plugin.schema.json
 id = "signal"
 name = "Signal"
-version = "0.7.0"
+version = "0.8.0"
 contract = "1.22"
 authors = ["anak1n-twelf"]
 license = "MIT"
 os = ["windows", "linux"]
-# Rune 1.1.1 default-denies privileged host capabilities. Signal requests none: its only server access
-# is read-only (`Server.RequestAsync("GET")` for daily stats and Go limits), preferences use the
-# `prefs` plugin store, its hourly Go readings live in `hourly.json` inside its own plugin data
-# folder (`App.ReadDataFileAsync`/`WriteDataFileAsync`), drawing uses `Images`, and the rest is
-# read-only Sessions/Models plus UI services, `App.Route` and slots. No `capabilities` array is
-# needed (App.Route, the data-file API and ui.slider require none).
+# Rune default-denies privileged host capabilities. Signal asks for one, "shaders": its theme is painted
+# behind the page by a window shader of its own (page.js). Where shaders are not available the theme is
+# drawn inside Signal's block instead and everything else works. The rest is unprivileged: server access is
+# read-only (`Server.RequestAsync("GET")` for daily stats and Go limits), preferences use the `prefs`
+# plugin store, and its hourly Go readings live in `hourly.json` inside its own plugin data folder.
+capabilities = ["shaders"]
 description = "A minimal OpenCode-style Home: your activity, rhythm and usage at a glance, and a living dot-matrix field on New session. Official 1.22 APIs only."
 
 [[stores]]

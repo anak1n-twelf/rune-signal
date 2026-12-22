@@ -54,6 +54,52 @@ check("theme and moving field are independent", () => {
   }
   assert.equal(prefs.resolve({ theme: "none" }).theme, "ink");
 });
+const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+async function pageChecks() {
+  const Page = require("../page.js");
+  const made = { shader: 0, block: 0 };
+  let win = null, last = [], taken = false, dark = true;
+  const host = {
+    Shaders: {
+      Create: (src) => { assert.ok(src.length < 65536); made.shader++; return "s"; }, Release: () => made.shader--,
+      Uniforms: () => { made.block++; return "u"; }, ReleaseUniforms: () => made.block--,
+      SetUniforms: (_id, v) => { last = v; return true; }, Status: () => "ready",
+      SetWindowShader: (target, spec) => { assert.equal(target, "content"); win = spec; return { Withdraw: () => (win = null) }; },
+    },
+    Images: { Load: () => "i", State: () => ({ status: "loaded" }), Release: () => {} },
+    Theme: { IsDark: () => dark, Resolve: () => "#171717" },
+    Layout: { RegionOpen: () => false, SideWidth: () => 0 },
+    App: { VisibilityChanged: { Connect: () => {} } },
+  };
+  global.task = { spawn: (fn) => { fn(); }, wait: (s) => wait(s > 1 ? 1 : s * 100) };
+  const light = { kind: 5, art: true, from: 39.4, rest: 44, palette: ["#FFFFFF"], strength: 1, mist: 0, ink: "#FFFFFF", busy: false, still: false, area: null };
+  const page = Page.create({ GetService: (n) => host[n] }, { taken: () => taken, shown: () => true }, "data:image/webp;base64,AA");
+  page.light(light);
+  await wait(300);
+  check("Signal fills the page with no other plugin", () => {
+    assert.ok(win !== null && page.over() !== null && last[0] === 1 && last[55] === 5 && last[61] === 1 && last[23] === 0);
+    assert.notEqual(page.over().card.toLowerCase(), "#171717");
+  });
+  taken = true;
+  check("another painter gets the page at once", () => assert.equal(page.over(), null));
+  await wait(200);
+  check("and Signal's shader is gone", () => assert.equal(win, null));
+  taken = false;
+  await wait(200);
+  check("the page comes back when the other one leaves", () => assert.ok(win !== null && page.over() !== null));
+  page.light({ ...light, area: [0.5, 160, 500, 145] });
+  await wait(100);
+  check("Full page off keeps the light around the block", () => assert.deepEqual([last[15], last[19], last[23], last[27]], [0.5, 160, 500, 145]));
+  page.light({ ...light, kind: 0 });
+  await wait(500);
+  check("no light, no shader", () => assert.ok(win === null && page.over() === null));
+  page.light(light);
+  dark = false;
+  check("a light theme keeps the block", () => assert.equal(page.over(), null));
+  page.dispose();
+  await wait(50);
+  check("everything is released at the end", () => assert.deepEqual([win, made], [null, { shader: 0, block: 0 }]));
+}
 check("every theme has a name in both locales", () => {
   for (const f of ["en.json", "es.json"]) {
     const words = JSON.parse(fs.readFileSync(path.join(__dirname, "..", "locales", f), "utf8"));
@@ -92,7 +138,7 @@ check("locales have the same keys", () => {
 check("manifest declares contract 1.22", () => {
   const toml = fs.readFileSync(path.join(__dirname, "..", "plugin.toml"), "utf8");
   assert.match(toml, /^contract = "1\.22"\r?$/m);
-  assert.match(toml, /^version = "0\.7\.0"\r?$/m);
+  assert.match(toml, /^version = "0\.8\.0"\r?$/m);
 });
 check("routeShowsSignal gates on Signal screens", () => {
   const Signal = require("../signal.js");
@@ -190,4 +236,4 @@ check("settings use native sliders for numeric style rows", () => {
   assert.equal(calls.some((c) => c.name === "iconButton" && String(c.props.key ?? "").startsWith("sg-dec-")), false);
   assert.equal(calls.some((c) => c.name === "field" && c.props.dir === "rtl"), false);
 });
-console.log(n + " checks passed");
+pageChecks().then(() => console.log(n + " checks passed"), (e) => { console.error(e); process.exitCode = 1; });

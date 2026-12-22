@@ -5,7 +5,10 @@
 // "minimal-pond.backdrop", and Signal changes how it draws: its light (aurora, lava, ink clouds) is
 // described in "signal.light" for Pond to paint together with the wallpaper, its dots and lines are
 // drawn in the key colour Pond asks for, and its cards in one flat colour that Pond turns to glass.
-// Without Pond nothing changes: Signal paints everything itself.
+// Without Pond nothing is missing: Signal paints the whole page itself (page.js) with the same bargain, key
+// colour and flat cards included. Only without shaders does the light go back to images in its own block.
+
+const Page = require("./page");
 
 const M = {};
 
@@ -45,7 +48,8 @@ M.fade = function (ms) {
 	return t * t * (3 - 2 * t);
 };
 
-M.create = function (ctx, scene) {
+// host: { shown() one of Signal's screens is up }
+M.create = function (ctx, scene, host) {
 	let contracts = null;
 	let live = null;
 	let handle = null;
@@ -65,17 +69,18 @@ M.create = function (ctx, scene) {
 		sceneHandle = null;
 	}
 
-	// Pond's side of the deal while it is painting, else null. Asked on every frame.
-	function active() {
-		if (live === null) {
+	function pond() {
+		try {
+			return live !== null ? M.read(live.Get()) : null;
+		} catch (_e) {
 			return null;
 		}
-		let over = null;
-		try {
-			over = M.read(live.Get());
-		} catch (_e) {
-			over = null;
-		}
+	}
+	const page = scene ? Page.create(ctx, { taken: () => pond() !== null, shown: host.shown }, scene.art) : null;
+
+	// The deal with whoever paints the page (Pond, or Signal's own shader), or null. Asked on every frame.
+	function active() {
+		const over = pond() ?? (page !== null ? M.read(page.over()) : null);
 		const now = Date.now();
 		if (over === null || now - drawnAt > GAP_MS) {
 			openedAt = now;
@@ -98,6 +103,9 @@ M.create = function (ctx, scene) {
 
 	// Describes the light. Sent only when something in it changes.
 	function offer(light) {
+		if (page !== null) {
+			page.light(light);
+		}
 		if (live === null) {
 			return;
 		}
@@ -123,6 +131,9 @@ M.create = function (ctx, scene) {
 		offer: offer,
 		frame: frame,
 		dispose: () => {
+			if (page !== null) {
+				page.dispose();
+			}
 			try {
 				if (handle !== null) {
 					handle.Withdraw();

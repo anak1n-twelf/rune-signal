@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.8.0 - 2026-12-22
+
+- **Themes fill the whole page with Signal alone.** It has a window shader of its own now (`page.js`), so no other
+  plugin is needed. With Minimal Pond on, the two agree and only one paints.
+- **New Full page switch.** Off, the theme stays around Signal's widgets, with soft edges, and the rest of the page
+  is left clean, wallpaper included.
+- Signal now asks for the `shaders` capability. Without shaders the theme is drawn in Signal's block, as before.
+
 ## 0.7.0 - 2026-12-21
 
 - **The themes are all Signal's.** How they look across the whole page (`light.js`) and the ship of `Starfield`

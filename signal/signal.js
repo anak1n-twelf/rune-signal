@@ -1178,6 +1178,9 @@ function newSignal(env) {
 	const PLATE_PY = 12;
 	const PLATE_GAP = 10;
 	const PLATE_RADIUS = 14;
+	const DRAFT_TOP = 72; // points from the middle of the window to the block under the composer
+	const HOME_TOP = 158; // points from the top of the window to the block on Home
+	const HOME_RIGHT = 132; // and from the window's middle to the block's, because of the list of projects
 
 	function card(c) {
 		const v = c.valign || "center";
@@ -1330,7 +1333,17 @@ function newSignal(env) {
 		return env.backdrop ? env.backdrop.active() : null;
 	}
 	const css = (rgb) => "#" + rgb.map((v) => clamp(Math.floor(v), 0, 255).toString(16).padStart(2, "0")).join("");
-	function offerLight(p, kind, busy, still) {
+	// Where the light stays when it does not fill the page: around the block, with soft edges. A plugin cannot
+	// ask where its own block is, so this follows the two layouts: under the composer, which stands in the
+	// middle of the window, and at the top of Home.
+	function lightArea(screen, rows, flank) {
+		if (screen === "home") {
+			return [HOME_RIGHT, HOME_TOP + 90 + rows * 87, 400, 130 + rows * 92];
+		}
+		const tall = (flank ? 170 : 160) + (rows - (flank ? 1 : 0)) * 178;
+		return [0.5, DRAFT_TOP + tall / 2, flank && rows <= 1 ? 500 : 600, tall / 2 + 60];
+	}
+	function offerLight(p, kind, busy, still, area) {
 		if (!env.backdrop) {
 			return;
 		}
@@ -1347,6 +1360,7 @@ function newSignal(env) {
 			ink: css(pickColor(p.motionColor, p.motionHex)),
 			busy: busy,
 			still: still,
+			area: p.fullPage ? null : area,
 		});
 	}
 
@@ -3041,7 +3055,9 @@ function newSignal(env) {
 		const body = [];
 		const kind = screen === "home" ? p.homeMotion : p.draftMotion;
 		const tall = !(flank && ws.length === 2);
-		offerLight(p, kind, busy, still);
+		const cells = narrow ? 2 : screen === "home" ? 3 : 4;
+		const rows = flank ? 1 + Math.ceil((ws.length - 2) / cells) : Math.ceil(ws.length / cells);
+		offerLight(p, kind, busy, still, lightArea(screen, rows, flank));
 		state.scene = { screen: screen, kind: kind, p: p, busy: busy, still: still, tall: tall, at: now() };
 		const drawn = paintScene(state.scene);
 		if (drawn.wash) {

@@ -6,6 +6,9 @@
 // the wallpaper the light hides, to be set here) and these rune_param floats:
 //   7 width of the open right panel   31..35 palette   55 kind (KINDS)   56 amount   57 clock
 //   58 mist clock   59 mist amount   60 ink of the mist   61 the picture is bound (t_tex2, tiny copy t_tex3)
+//   62 the painted area has no sidebar (0/1)
+//   15, 19, 23, 27 the area the light keeps to: where its middle is, as a share of the height (the fraction
+//   of 15) plus points (19), and points to the right of the page's middle (the whole part of 15); and half its width (23) and height (27) in points. 0 wide: the whole page
 // Try a change in an isolated copy of the app first: a bad shader closes the whole window.
 
 const M = {};
@@ -30,11 +33,12 @@ fn mp_hash(x: f32) -> f32 { return fract(abs(sin(x) * 43758.5453)); }
 // Where the lines meet: near the middle of the page, moved over when the right panel is open.
 // It must not read the screen to find the page's exact edge: a rune_sample_srgb here sent Windows'
 // shader compiler (d3dcompiler_47) into endless recursion, which closes the whole app.
+var<private> mp_zoom: f32 = 1.0; // window heights in the height of the light's area
 fn mp_page_middle() -> f32 {
-    return 0.55 - 0.5 * rune_param(7u) * u_rune.scale / u_rune.pixel_size.x;
+    return select(0.55, 0.5, rune_param(62u) > 0.5) - 0.5 * rune_param(7u) * u_rune.scale / u_rune.pixel_size.x;
 }
 fn mp_jump(uv: vec2<f32>, t: f32, aspect: f32) -> vec3<f32> {
-    let d = (uv - vec2<f32>(mp_page_middle(), 0.42)) * vec2<f32>(aspect, 1.0);
+    let d = (uv - vec2<f32>(select(mp_page_middle(), 0.5, mp_zoom > 1.001), 0.42)) * vec2<f32>(aspect, 1.0);
     let r = max(length(d), 0.0001);
     let turn = atan2(d.y, d.x) / 6.2831853 + 0.5;
     let way = log(max(r, 0.02) / 0.07) / 2.96;
@@ -48,7 +52,7 @@ fn mp_jump(uv: vec2<f32>, t: f32, aspect: f32) -> vec3<f32> {
         let b = mp_hash(id * 78.233 + 1.3);
         let c = mp_hash(id * 39.425 + 4.1);
         let off = abs(turn * n - cell - 0.25 - 0.5 * b) / n * 6.2831853 * r;
-        let wide = (0.0008 + 0.0021 * r) * (1.25 - 0.28 * f);
+        let wide = mp_zoom * (0.0008 + 0.0021 * r / mp_zoom) * (1.25 - 0.28 * f);
         let line = exp(-off * off / (wide * wide));
         let behind = fract(a + t * (0.13 + 0.07 * c) - way * (0.8 + 0.5 * b) + 20.0);
         let glint = smoothstep(0.0, 0.05, behind) * exp(-behind * 4.2);
@@ -64,8 +68,8 @@ fn mp_ship_at(s: f32, aspect: f32) -> vec4<f32> {
     if (come <= 0.0) { return vec4<f32>(0.0, 0.0, 1.0, 0.0); }
     let near = 1.0 - exp(-come * 3.6);
     let along = come * 0.0022 - 0.55 * (1.0 - near) + go * go * 5.0 + go * 0.2;
-    let c = vec2<f32>((mp_page_middle() + 0.17) * aspect, 0.70) + vec2<f32>(-0.87, 0.5) * along;
-    return vec4<f32>(c, (0.50 + 0.0022 * come) * (0.05 + 0.95 * near), min(come * 5.0, 1.0) * max(1.0 - go * 1.8, 0.0));
+    let c = select(vec2<f32>((mp_page_middle() + 0.17) * aspect, 0.70), vec2<f32>(0.70 * aspect, 0.50), mp_zoom > 1.001) + vec2<f32>(-0.87, 0.5) * along;
+    return vec4<f32>(c, (select(0.50, 0.78, mp_zoom > 1.001) + 0.0022 * come) * (0.05 + 0.95 * near), min(come * 5.0, 1.0) * max(1.0 - go * 1.8, 0.0));
 }
 fn mp_stars(uv: vec2<f32>, t: f32, aspect: f32) -> vec3<f32> {
     let p = vec2<f32>(uv.x * aspect, uv.y);
@@ -79,7 +83,7 @@ fn mp_stars(uv: vec2<f32>, t: f32, aspect: f32) -> vec3<f32> {
     // Three depths of stars, sliding by as if the page travelled with the ship.
     for (var i: i32 = 0; i < 3; i = i + 1) {
         let f = f32(i);
-        let n = 9.0 + 8.0 * f;
+        let n = (9.0 + 8.0 * f) * select(1.0, 1.5 / mp_zoom, mp_zoom > 1.001);
         let g = (p + ahead * t * 0.016 / (1.0 + 1.5 * f)) * n + vec2<f32>(0.0, f * 7.3);
         let cell = floor(g);
         let q = g - cell;
@@ -89,7 +93,7 @@ fn mp_stars(uv: vec2<f32>, t: f32, aspect: f32) -> vec3<f32> {
         let c = mp_hash(id * 0.73 + 5.3);
         let d = (q - 0.2 - 0.6 * vec2<f32>(a, b)) / n;
         let r2 = dot(d, d);
-        let size = 0.0008 + 0.0013 * c * c * c * c * c;
+        let size = mp_zoom * (0.0008 + 0.0013 * c * c * c * c * c);
         let beat = sin(t * (1.0 + 2.5 * b) + a * 40.0);
         let lit = 0.70 + 0.30 * beat * abs(beat);
         let lim = smoothstep(0.0, 0.18, min(min(q.x, 1.0 - q.x), min(q.y, 1.0 - q.y)));
@@ -105,7 +109,7 @@ fn mp_stars(uv: vec2<f32>, t: f32, aspect: f32) -> vec3<f32> {
     if (fly < 1.0) {
         let from_ = vec2<f32>((0.25 + 0.65 * mp_hash(turn * 3.7 + 1.0)) * aspect, 0.05 + 0.35 * mp_hash(turn * 5.1 + 2.0));
         let on = dot(p - from_, ahead);
-        let off = dot(p - from_, vec2<f32>(0.5, 0.87)) / 0.0011;
+        let off = dot(p - from_, vec2<f32>(0.5, 0.87)) / (0.0011 * mp_zoom);
         let tail = fly * 1.5 - on;
         sky += white * exp(-off * off - max(tail, 0.0) / 0.10) * step(0.0, tail) * step(0.0, on) * sin(fly * 3.14159) * 0.8 * exp(-mp_haze * 0.12);
     }
@@ -116,7 +120,7 @@ fn mp_stars(uv: vec2<f32>, t: f32, aspect: f32) -> vec3<f32> {
     var art = vec4<f32>(0.0, 0.0, 0.0, 0.0);
     if (mp_haze > 0.5) {
         // Behind a card: the same Gaussian as the wallpaper's, over a tiny copy of the picture.
-        let wide = mp_haze * u_rune.scale / u_rune.pixel_size.y / ship.z * 988.0;
+        let wide = mp_haze * mp_zoom * u_rune.scale / u_rune.pixel_size.y / ship.z * 988.0;
         var sum = 0.0;
         for (var i: i32 = 0; i < 24; i = i + 1) {
             let r = 2.0 * sqrt((f32(i) + 0.5) / 24.0);
@@ -144,13 +148,12 @@ fn mp_stars(uv: vec2<f32>, t: f32, aspect: f32) -> vec3<f32> {
     let scene = mix(sky, art.rgb * lit, body) + white * flash * (beam + 0.32 * exp(-(on * on + w * w) / 0.010));
     return min(scene, vec3<f32>(1.0, 1.0, 1.0));
 }
-fn mp_light(uv: vec2<f32>) -> vec3<f32> {
+fn mp_scene(uv: vec2<f32>, aspect: f32) -> vec3<f32> {
     let jump = rune_param(55u) > 3.5;
     let kind = select(rune_param(55u), 0.0, jump);
     let amount = rune_param(56u);
     let mist = rune_param(59u);
     let t = rune_param(57u);
-    let aspect = u_rune.pixel_size.x / max(u_rune.pixel_size.y, 1.0);
     var tint = vec3<f32>(0.0, 0.0, 0.0);
     var sum = 0.0;
     var slope = vec2<f32>(0.0, 0.0);
@@ -227,6 +230,20 @@ fn mp_light(uv: vec2<f32>) -> vec3<f32> {
     }
     // Half a step of grain: a glow this faint would otherwise show the 256 levels as rings.
     return max(light + mp_grain(uv * u_rune.pixel_size) * step(0.0001, amount + mist) / 255.0, vec3<f32>(0.0, 0.0, 0.0));
+}
+// The light over the whole page, or kept to an area of it with soft edges.
+fn mp_light(uv: vec2<f32>) -> vec3<f32> {
+    let half_ = vec2<f32>(rune_param(23u), rune_param(27u)) * u_rune.scale / u_rune.pixel_size;
+    if (half_.x <= 0.0) { return mp_scene(uv, u_rune.pixel_size.x / max(u_rune.pixel_size.y, 1.0)); }
+    let right = floor(rune_param(15u));
+    let mid = vec2<f32>(mp_page_middle() + right * u_rune.scale / u_rune.pixel_size.x, rune_param(15u) - right + rune_param(19u) * u_rune.scale / u_rune.pixel_size.y);
+    let q = (uv - mid) / half_;
+    let edge = (1.0 - smoothstep(0.72, 1.0, abs(q.x))) * (1.0 - smoothstep(0.62, 1.0, abs(q.y)));
+    if (edge <= 0.0) { return vec3<f32>(0.0, 0.0, 0.0); }
+    mp_zoom = 0.5 / half_.y;
+    let light = mp_scene(q * 0.5 + 0.5, rune_param(23u) / rune_param(27u)) * edge;
+    mp_cover = mp_cover * edge;
+    return light;
 }
 `;
 

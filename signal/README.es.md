@@ -84,9 +84,10 @@ un cielo nocturno vivo donde una nave llega, lo cruza y se va. El tipo, los tama
 La nave es un Destructor Estelar de Star Wars, © Lucasfilm Ltd. Aquí es un guiño de fans, no la cubre la licencia MIT
 de este plugin, y Signal no tiene relación con Lucasfilm ni con Disney.
 
-Con Minimal Pond activo (nuestro plugin de wallpaper, aún sin publicar), Signal le cede su luz y Pond la pinta junto con la foto,
-en toda la página y detrás del texto y las tarjetas. Sin él, Signal lo pinta todo dentro de su propio bloque, como
-en la imagen de arriba.
+**Pantalla completa** (Ajustes › Signal) decide hasta dónde llega un tema: encendido, llena toda la página detrás del
+texto y las tarjetas; apagado, se queda alrededor de los widgets de Signal, con bordes suaves, como en la imagen de
+arriba. Signal lo hace él solo, en temas oscuros. Si también está Minimal Pond (nuestro plugin de wallpaper, aún sin
+publicar), los dos se ponen de acuerdo y Pond pinta el tema junto con la foto; ninguno necesita al otro.
 
 ## Instalación
 
@@ -197,7 +198,9 @@ indica el paso de recarga.
 - **Contrato `1.22`.** Requiere OpenCode Rune 1.22 o superior; los hosts 1.15–1.21 ya no lo cargan.
 - **Solo JavaScript.** `plugin.toml` no lleva clave `entry`. La carpeta trae `init.js` y sus módulos `.js`
   para el runtime JavaScript que cargan Rune dev-1391 y posteriores. El árbol `.luau` se retiró el 2026-12-08.
-- **Sin capacidades privilegiadas.** `plugin.toml` no declara capacidades del host: Signal solo lee sesiones,
+- **Una capacidad privilegiada: `shaders`.** Los temas los pinta detrás de la página un shader de ventana
+  (`page.js`). Trabaja con la imagen de la ventana en tu tarjeta gráfica y nada sale de ahí. Sin luz que pintar ni
+  siquiera se conecta. Por lo demás, Signal solo lee sesiones,
   modelos y los límites de uso del servidor local (`GET`), dibuja con `Images`, guarda las preferencias en el
   store de plugins de Rune, escribe su propio `hourly.json` en la carpeta de datos del plugin de Signal y usa
   `App.Route` y `ui.slider`; nada de eso pide una capacidad.
@@ -219,6 +222,7 @@ preferencias en el store de plugins de Rune y no envía nada a ningún sitio. De
 | `init.js` | Mitad de ventana: preferencias, el driver de animación guiado por ruta, los dos slots, la página de ajustes y los dos comandos |
 | `light.js` | Cómo se dibujan los temas en toda la página (WGSL); se lo entrega a Minimal Pond |
 | `art.js` | La nave de `Starfield` |
+| `page.js` | El shader de ventana propio de Signal: el tema detrás de la página, sin otro plugin |
 | `backdrop.js` | El enlace con Minimal Pond: lo que Signal cede mientras hay un wallpaper |
 | `signal.js` | El bloque de Home y la pantalla de New session: escaneo, hero, cifra central, fondos vivos y persistencia del historial horario |
 | `settings.js` | Página Settings › Signal (con sliders nativos) y su vista previa |

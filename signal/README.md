@@ -82,9 +82,10 @@ a widget.
 The ship is a Star Destroyer from Star Wars, © Lucasfilm Ltd. It is fan art here, not covered by this plugin's MIT
 license, and Signal is not affiliated with Lucasfilm or Disney.
 
-With Minimal Pond (our wallpaper plugin, not published yet) on, Signal hands its light over and Pond paints it together
-with the photo, across the whole page and behind text and cards. Without it Signal paints everything itself, inside
-its own block, as in the picture above.
+**Full page** (Settings › Signal) decides how far a theme reaches: on, it fills the whole page behind text and cards;
+off, it stays around Signal's widgets, with soft edges, as in the picture above. Signal does this on its own, in dark
+themes. If Minimal Pond (our wallpaper plugin, not published yet) is on too, the two agree and Pond paints the theme
+together with the photo; neither needs the other.
 
 ## Installation
 
@@ -194,7 +195,9 @@ reload step.
 - **Contract `1.22`.** Requires OpenCode Rune 1.22 or newer; 1.15–1.21 hosts no longer load it.
 - **JavaScript only.** `plugin.toml` has no `entry` key. The folder ships `init.js` and its `.js` modules for
   the JavaScript runtime that Rune dev-1391 and later load. The `.luau` tree was removed on 2026-12-08.
-- **No privileged capabilities.** `plugin.toml` declares no host capabilities: Signal only reads sessions,
+- **One privileged capability: `shaders`.** The themes are painted behind the page by a window shader (`page.js`).
+  It works on the window's picture on your graphics card, and nothing leaves it. With no light to paint it is not
+  even attached. Apart from that Signal only reads sessions,
   models and the local server's usage limits (`GET`), draws with `Images`, stores preferences in Rune's
   plugin store, writes its own `hourly.json` inside Signal's plugin data folder, and uses `App.Route` and
   `ui.slider`; none of those require a capability.
@@ -216,6 +219,7 @@ preferences in Rune's plugin store, and sends nothing anywhere. Full detail: [PR
 | `center.js` | What the big number says for each choice |
 | `light.js` | How the themes are drawn across the whole page (WGSL), handed to Minimal Pond |
 | `art.js` | The ship of `Starfield` |
+| `page.js` | Signal's own window shader: the theme behind the page, with no other plugin |
 | `backdrop.js` | The link with Minimal Pond: what Signal hands over while a wallpaper is on |
 | `signal.js` | The Home block and the New session screen: scan, hero, centre number, living backgrounds, hourly-history persistence |
 | `settings.js` | Settings › Signal page (native sliders included) and its live preview |

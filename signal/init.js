@@ -23,7 +23,11 @@ module.exports = plugin.defineWindow((ctx) => {
 	const layout = ctx.GetService("Layout");
 	const sessions = ctx.GetService("Sessions");
 	const models = ctx.GetService("Models");
-	const backdrop = Backdrop.create(ctx, { v: 1, wgsl: Light.WGSL, art: Art.SHIP });
+	const backdrop = Backdrop.create(
+		ctx,
+		{ v: 1, wgsl: Light.WGSL, art: Art.SHIP },
+		{ shown: () => signal.draftVisible() || signal.homeVisible() },
+	);
 
 	function t(key, args) {
 		return i18n.T(key, args);

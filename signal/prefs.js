@@ -50,6 +50,7 @@ M.DEFAULTS = {
 	draftW4: "none",
 	separators: false,
 	theme: "ink",
+	fullPage: true,
 	depth: true,
 	motionIntensity: 100,
 	motionColor: "ink",

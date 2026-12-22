@@ -217,6 +217,8 @@
   "theme.blood": "Blood",
   "theme.jump": "Hyperjump",
   "theme.stars": "Starfield",
+  "row.fullPage": "Full page",
+  "row.fullPage.description": "The theme fills the whole page. Off, it stays around Signal's widgets.",
   "row.depth": "Depth",
   "row.depth.description": "Widgets float on soft plates and the background fades at its edges."
 }

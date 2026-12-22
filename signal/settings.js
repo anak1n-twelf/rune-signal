@@ -226,6 +226,7 @@ function render(view, env) {
 	}
 	const styleRows = [
 		selectRow(view, env, "theme", Prefs.THEMES, "theme"),
+		switchRow(view, env, "fullPage"),
 		switchRow(view, env, "depth"),
 		switchRow(view, env, "separators"),
 		sliderRow(view, env, "motionIntensity", 0, 200, 10, "%"),
@@ -255,7 +256,7 @@ function render(view, env) {
 
 function entries(env) {
 	const out = [];
-	for (const key of ["home", "userName", "titleText", "newSession", "theme", "depth", "separators", "motionIntensity", "motionColor", "statusColor", "fadeSeconds", "respectReducedMotion"]) {
+	for (const key of ["home", "userName", "titleText", "newSession", "theme", "fullPage", "depth", "separators", "motionIntensity", "motionColor", "statusColor", "fadeSeconds", "respectReducedMotion"]) {
 		out.push({ id: "signal." + key, title: env.t("row." + key), keywords: "signal " + key });
 	}
 	return out;

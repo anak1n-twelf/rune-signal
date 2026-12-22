@@ -217,6 +217,8 @@
   "theme.blood": "Sangre",
   "theme.jump": "Hipersalto",
   "theme.stars": "Cielo estrellado",
+  "row.fullPage": "Pantalla completa",
+  "row.fullPage.description": "El tema llena toda la página. Apagado, se queda alrededor de los widgets de Signal.",
   "row.depth": "Profundidad",
   "row.depth.description": "Los widgets flotan sobre placas suaves y el fondo se desvanece en los bordes."
 }
