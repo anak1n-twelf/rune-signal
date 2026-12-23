@@ -1,7 +1,7 @@
 #:schema ../plugin.schema.json
 id = "signal"
 name = "Signal"
-version = "0.8.0"
+version = "0.9.0"
 contract = "1.22"
 authors = ["anak1n-twelf"]
 license = "MIT"

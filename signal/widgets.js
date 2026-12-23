@@ -3,6 +3,12 @@
 // picked in Settings. To add one, copy a block below, give it a new id and add
 // `widget.<id>` (its name in the picker) to both locale files. Nothing else needs touching.
 //
+// needs: all the card is drawn with, because it is drawn again only when one of them changes: fields of
+// `s` by name, and "@day", "@hour", "@minute" (the clock), "@ago" (how long ago each of `s.recent` was),
+// "@limits" (kit.limits) and "@dot" (kit.statusDot, kit.clock: it moves while a session works). Settings,
+// theme and language always count. A widget without `needs` is drawn every time. tests/overhaul.js checks
+// that no widget reads what it does not name.
+//
 // kit:
 //   s           today's scan: days[1..N] {at,count,tokens,cost} (1-based, index 0 unused), hours[0..23],
 //               cur/prev (7d {tokens,cost,count}), today, streak, best, busy, models [{name,count}]
@@ -58,6 +64,7 @@ define({
 	id: "models",
 	icon: "brain",
 	title: "signal.models",
+	needs: ["models"],
 	render: (k) => {
 		const list = k.s.models;
 		let total = 0;
@@ -91,6 +98,7 @@ define({
 	id: "week",
 	icon: "terminal",
 	title: "signal.weekTitle",
+	needs: ["cur", "prev"],
 	render: (k) => {
 		const s = k.s;
 		const total = s.cur.tokens + s.prev.tokens;
@@ -109,6 +117,7 @@ define({
 	id: "active",
 	icon: "status",
 	title: "signal.activeTitle",
+	needs: ["activeDays", "streak", "best"],
 	render: (k) => {
 		const s = k.s;
 		return k.dial(
@@ -126,6 +135,7 @@ define({
 	id: "spend",
 	icon: "window-analytics",
 	title: "signal.cost",
+	needs: ["cur", "prev"],
 	render: (k) => {
 		const s = k.s;
 		const total = s.cur.cost + s.prev.cost;
@@ -148,6 +158,7 @@ define({
 	id: "heatmap",
 	icon: "task",
 	title: "signal.activity",
+	needs: ["days", "weekday", "maxCount"],
 	render: (k) => {
 		const s = k.s;
 		const N = k.N;
@@ -198,6 +209,7 @@ define({
 	id: "rhythm",
 	icon: "window-analytics",
 	title: "signal.rhythm",
+	needs: ["hours", "maxHour", "@hour"],
 	render: (k) => {
 		const s = k.s;
 		const height = 50;
@@ -239,6 +251,7 @@ define({
 	id: "tokens",
 	icon: "terminal",
 	title: "widget.tokens.title",
+	needs: ["days"],
 	render: (k) => {
 		const s = k.s;
 		const N = k.N;
@@ -277,6 +290,7 @@ define({
 	id: "streak",
 	icon: "outline-arrow-up-right",
 	title: "signal.streak",
+	needs: ["days", "streak", "best"],
 	render: (k) => {
 		const s = k.s;
 		const N = k.N;
@@ -306,6 +320,7 @@ define({
 	id: "clock",
 	icon: "outline-rotate-clockwise",
 	title: "widget.clock.title",
+	needs: ["@minute", "@day"],
 	render: (k) => {
 		return k.card({
 			icon: k.widget.icon,
@@ -320,6 +335,7 @@ define({
 	id: "recent",
 	icon: "speech-bubble",
 	title: "widget.recent.title",
+	needs: ["recent", "today", "@ago", "@dot"],
 	render: (k) => {
 		const rows = [];
 		for (let i = 0; i < Math.min(k.s.recent.length, 4); i++) {
@@ -361,6 +377,7 @@ define({
 	id: "context",
 	icon: "console",
 	title: "widget.context.title",
+	needs: ["context"],
 	render: (k) => {
 		const c = k.s.context;
 		const frac = c && c.limit > 0 ? clamp(c.used / c.limit, 0, 1) : 0;
@@ -393,6 +410,7 @@ define({
 	id: "pulse",
 	icon: "refresh",
 	title: "widget.pulse.title",
+	needs: ["busy", "@dot"],
 	render: (k) => {
 		const busy = k.s.busy > 0;
 		const bars = [];
@@ -420,6 +438,7 @@ define({
 	id: "status",
 	icon: "checklist",
 	title: "widget.status.title",
+	needs: ["statuses", "busy", "@dot"],
 	render: (k) => {
 		const rows = [];
 		for (const key of STATES) {
@@ -463,6 +482,7 @@ define({
 	id: "weekday",
 	icon: "task",
 	title: "widget.weekday.title",
+	needs: ["weekdays", "weekday"],
 	render: (k) => {
 		// names[d] is weekday d (0 = Sunday), as names[d + 1] was in Luau.
 		const names = String(k.t("widget.weekday.labels"))
@@ -514,6 +534,7 @@ define({
 	id: "projects",
 	icon: "folder",
 	title: "widget.projects.title",
+	needs: ["projects"],
 	render: (k) => {
 		const list = k.s.projects;
 		const maxV = list[0] ? list[0].count : 0;
@@ -551,6 +572,7 @@ define({
 	id: "timeline",
 	icon: "outline-rotate-clockwise",
 	title: "widget.timeline.title",
+	needs: ["todayMarks", "busy", "@minute", "@dot"],
 	render: (k) => {
 		const width = k.cellW;
 		const marks = [ui.box({ w: width, h: 1, fill: k.ink, opacity: 0.25, pin: { left: 0, top: 16 } })];
@@ -587,6 +609,7 @@ define({
 	id: "month",
 	icon: "task",
 	title: "widget.month.title",
+	needs: ["days", "weekday", "maxCount", "offset", "@day"],
 	render: (k) => {
 		const s = k.s;
 		const N = k.N;
@@ -647,6 +670,7 @@ define({
 	id: "pace",
 	icon: "window-analytics",
 	title: "widget.pace.title",
+	needs: ["today", "avg"],
 	render: (k) => {
 		const s = k.s;
 		const today = s.today.count;
@@ -671,6 +695,7 @@ define({
 	id: "modelbars",
 	icon: "brain",
 	title: "signal.models",
+	needs: ["models"],
 	render: (k) => {
 		const list = k.s.models;
 		let total = 0;
@@ -709,6 +734,7 @@ define({
 	id: "spendbars",
 	icon: "window-analytics",
 	title: "widget.spendbars.title",
+	needs: ["days"],
 	render: (k) => {
 		const s = k.s;
 		const N = k.N;
@@ -820,6 +846,7 @@ define({
 	id: "limits",
 	icon: "checklist",
 	title: "widget.limits.title",
+	needs: ["@limits"],
 	render: (k) => {
 		const L = k.limits;
 		const title = k.t(k.widget.title);
@@ -869,6 +896,7 @@ define({
 	id: "hourly",
 	icon: "outline-rotate-clockwise",
 	title: "widget.hourly.title",
+	needs: ["@limits"],
 	render: (k) => {
 		const L = k.limits;
 		const title = k.t(k.widget.title);

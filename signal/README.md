@@ -20,9 +20,9 @@ draws them with the app's own type and colour tokens, so it looks like part of t
 bolted onto it.
 
 - **Two screen slots.** `home.main` and `new-session.composer.after`; no extra tab, no dashboard.
-- **Your data stays yours.** Counts and costs come from the sessions and models the app already has, and the Go limits from the same local OpenCode server; the five-hour Go readings Signal samples live in `hourly.json` inside Signal's own plugin data folder, so the Hourly bars survive a reload.
-- **Official APIs only** (contract `1.22`): Sessions, Models, Server (local only), `Images.CreateSurface`, `App.Route` and its data files, `ui.slider` and the plugin Store.
-- **No network.** Preferences live in Rune's plugin store; the hourly history stays in Signal's plugin data folder; nothing is sent anywhere.
+- **Your data stays yours.** Counts and costs come from the sessions and models the app already has, and the Go limits from the same OpenCode server; the five-hour Go readings Signal samples live in `hourly.json` inside Signal's own plugin data folder, so the Hourly bars survive a reload.
+- **Official APIs only** (contract `1.22`): Sessions, Models, Servers, Server (`GET` only), `Images.CreateSurface`, `App.Route` and its data files, `ui.slider` and the plugin Store.
+- **No servers of ours.** Signal asks only the OpenCode server your tab works with. Preferences live in Rune's plugin store; the hourly history stays in Signal's plugin data folder; nothing is sent anywhere else.
 
 ## Feature tour
 
@@ -179,16 +179,18 @@ reload step.
 | --- | --- |
 | Home block | `Sessions.List`, `Models.Get`, and the system clock and UTC offset |
 | Living field | `Images.CreateSurface` and `UpdateRgba`, coloured from the theme's tokens |
-| Tokens and spend | the server's per-day session stats, cached for 14 days |
-| Go limits and 5-hour history | `GET /api/experimental/usage/limits` on the local server, read every 30 s while a visible Signal screen holds a Limits or Hourly widget (never otherwise) and kept as the last good reading; the Hourly history is only what Signal has sampled itself, saved to `hourly.json` in its plugin data folder (last five hours, restored on startup) |
+| Tokens and spend | the per-day session stats of the server your tab works with, cached for 14 days and kept apart for each server |
+| Go limits and 5-hour history | `GET /api/experimental/usage/limits` on the server your tab works with, read every 30 s while a visible Signal screen holds a Limits or Hourly widget (never otherwise) and kept as the last good reading; the Hourly history is only what Signal has sampled itself, saved to `hourly.json` in its plugin data folder (last five hours, restored on startup) |
 | Preferences | the plugin store `prefs`, validated by `prefs.js` |
 | Settings preview | the same render path as the real block, at a fraction of the size |
 
 - Tokens are everything the provider processed (input, output, reasoning and cache). A session's own usage is
   the context at its last step, so Signal never sums that.
-- The Home block rescans once a second at most; the field ticks 30 times a second while a Signal screen is
-  visible, once a second under reduced motion, and the animation loop sleeps completely while the window is on
-  another screen or settings page (`App.Route`/`App.RouteChanged`; hosts without `Route` keep the render check).
+- Sessions are read again when one changes, once a second at most, and every ten seconds otherwise. The field moves
+  up to 60 times a second while a Signal screen is visible and stands still under reduced motion. The block is drawn
+  twice a second, 30 times while a session works, and only the parts that changed are built again. On any other
+  screen Signal only looks four times a second whether one of its own is back, and with the window hidden it paints
+  nothing.
 
 ## Compatibility
 
@@ -198,17 +200,17 @@ reload step.
 - **One privileged capability: `shaders`.** The themes are painted behind the page by a window shader (`page.js`).
   It works on the window's picture on your graphics card, and nothing leaves it. With no light to paint it is not
   even attached. Apart from that Signal only reads sessions,
-  models and the local server's usage limits (`GET`), draws with `Images`, stores preferences in Rune's
+  models and the server's daily stats and usage limits (`GET`), draws with `Images`, stores preferences in Rune's
   plugin store, writes its own `hourly.json` inside Signal's plugin data folder, and uses `App.Route` and
   `ui.slider`; none of those require a capability.
 - **Windows and Linux.** One folder, no platform code. Only `dev/update.ps1` and `dev/check.ps1` need PowerShell;
-  `node tests/prefs.js` runs anywhere with Node.
+  the checks in `tests/` run anywhere with Node.
 - Signal uses official slots only; there are no custom overlays, no extra tabs and no second dashboard.
 
 ## Privacy
 
-Everything stays on this machine. Signal reads the sessions and models the app already has, stores its
-preferences in Rune's plugin store, and sends nothing anywhere. Full detail: [PRIVACY.md](PRIVACY.md).
+Signal keeps everything on this machine. It reads the sessions and models the app already has, stores its
+preferences in Rune's plugin store, and asks only the OpenCode server your tab works with. Full detail: [PRIVACY.md](PRIVACY.md).
 
 ## Development
 
@@ -221,13 +223,14 @@ preferences in Rune's plugin store, and sends nothing anywhere. Full detail: [PR
 | `art.js` | The ship of `Starfield` |
 | `page.js` | Signal's own window shader: the theme behind the page, with no other plugin |
 | `backdrop.js` | The link with Minimal Pond: what Signal hands over while a wallpaper is on |
+| `planner.js` | The one task behind everything that moves or refreshes, and when each part gets its turn |
 | `signal.js` | The Home block and the New session screen: scan, hero, centre number, living backgrounds, hourly-history persistence |
 | `settings.js` | Settings › Signal page (native sliders included) and its live preview |
 | `widgets.js` | The twenty-two widget blocks; each one is a `define({ ... })` with an id, an icon and a render |
 | `prefs.js` | Defaults, validation, colour names and motion list |
 | `utf8.js` | JavaScript only: byte lengths and cuts (Psychoscript has no `Buffer`) |
 | `locales/` | English and Spanish strings; add every new key to both files |
-| `tests/` | Offline checks for the pure modules (`node tests/prefs.js`) |
+| `tests/` | Offline checks: the pure modules (`node tests/prefs.js`) and the whole plugin on a small stand-in for Rune (`node tests/overhaul.js`) |
 | `docs/images/` | The screenshots in this README |
 
 The plugin has no build step. Edit the JavaScript, reload the plugin in **Settings › Extensions › Plugins**, and look at the app. For a change
@@ -239,7 +242,8 @@ powershell -ExecutionPolicy Bypass -File dev/check.ps1
 
 Without launching Rune, `node tests/prefs.js` checks the byte-length helpers, the preference defaults and clamps,
 that both locales carry the same keys, the manifest contract, the route visibility gate, the hourly history parser
-and the native slider rows; CI also runs `node --check` over every module. There are no automated UI
+and the native slider rows; `node tests/overhaul.js` runs the whole plugin on a clock moved by hand and checks what it
+draws, asks and stores. CI also runs `node --check` over every module. There are no automated UI
 tests: load the plugin and look at the screens. Keep changes small and add every
 user-facing string to both locales.
 

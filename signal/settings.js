@@ -135,6 +135,8 @@ function sliderRow(view, env, key, min, max, step, unit) {
 	);
 }
 
+const HEX_KEYS = ["motionHex", "statusHex"];
+
 // Text settings save as you type: no Apply button, nothing lost when focus moves away.
 function textRow(view, env, key, placeholder) {
 	const id = "text:" + key;
@@ -142,6 +144,10 @@ function textRow(view, env, key, placeholder) {
 	const editor = editorFor(env, id, String(env.prefs.Get()[key] ?? ""));
 	if (isNew) {
 		editor.Changed.Connect((text) => {
+			// A colour half typed is not a colour yet: saving it would replace the one in use with the default.
+			if (HEX_KEYS.includes(key) && Prefs.hex(text, null) === null) {
+				return;
+			}
 			if (env.prefs.Get()[key] !== text) {
 				env.patch({ [key]: text });
 			}
@@ -204,43 +210,56 @@ function previewBlock(view, env) {
 	]);
 }
 
+// The preview redraws this page while something moves in it; a list is built again only when a setting,
+// a text field, the language or the theme changes.
+function calm(view, env, key, build) {
+	return view != null && typeof view.Memo === "function" ? view.Memo(key, env.version(), build) : build();
+}
+
 function render(view, env) {
 	const p = env.prefs.Get();
 	// One screen at a time: the tabs over the preview choose which one the page is about.
 	const home = env.previewScreen !== "draft";
-	const homeRows = home ? [switchRow(view, env, "home")] : [];
-	if (home && p.home) {
-		homeRows.push(textRow(view, env, "userName", "Ada"));
-		homeRows.push(textRow(view, env, "titleText", env.t("row.titleText.placeholder")));
-		homeRows.push(selectRow(view, env, "homeCenter", Prefs.CENTERS, "center", env.t("row.center"), env.t("row.center.description")));
-		homeRows.push(selectRow(view, env, "homeMotion", Prefs.MOTIONS, "motion", env.t("row.motion"), env.t("row.motion.description")));
-		widgetRows(view, env, homeRows, "home");
-	}
-	const draftRows = home ? [] : [switchRow(view, env, "newSession")];
-	if (!home && p.newSession) {
-		draftRows.push(selectRow(view, env, "draftCenter", Prefs.CENTERS, "center", env.t("row.center"), env.t("row.center.description")));
-		draftRows.push(selectRow(view, env, "draftMotion", Prefs.MOTIONS, "motion", env.t("row.motion"), env.t("row.motion.description")));
-		draftRows.push(selectRow(view, env, "draftLayout", Prefs.LAYOUTS, "layout", env.t("row.layout"), env.t("row.layout.description")));
-		draftRows.push(selectRow(view, env, "draftRows", Prefs.ROWS, "rows", env.t("row.rows"), env.t("row.rows.description")));
-		widgetRows(view, env, draftRows, "draft");
-	}
-	const styleRows = [
-		selectRow(view, env, "theme", Prefs.THEMES, "theme"),
-		switchRow(view, env, "fullPage"),
-		switchRow(view, env, "depth"),
-		switchRow(view, env, "separators"),
-		sliderRow(view, env, "motionIntensity", 0, 200, 10, "%"),
-	];
-	colorRows(view, env, styleRows, "motionColor", "motionHex");
-	colorRows(view, env, styleRows, "statusColor", "statusHex");
-	styleRows.push(sliderRow(view, env, "fadeSeconds", 0, 60, 1, "s"));
-	styleRows.push(switchRow(view, env, "respectReducedMotion"));
+	const homeList = () => {
+		const homeRows = [switchRow(view, env, "home")];
+		if (p.home) {
+			homeRows.push(textRow(view, env, "userName", "Ada"));
+			homeRows.push(textRow(view, env, "titleText", env.t("row.titleText.placeholder")));
+			homeRows.push(selectRow(view, env, "homeCenter", Prefs.CENTERS, "center", env.t("row.center"), env.t("row.center.description")));
+			homeRows.push(selectRow(view, env, "homeMotion", Prefs.MOTIONS, "motion", env.t("row.motion"), env.t("row.motion.description")));
+			widgetRows(view, env, homeRows, "home");
+		}
+		return ui.settingsList({ key: "sg-home", title: env.t("section.home") }, homeRows);
+	};
+	const draftList = () => {
+		const draftRows = [switchRow(view, env, "newSession")];
+		if (p.newSession) {
+			draftRows.push(selectRow(view, env, "draftCenter", Prefs.CENTERS, "center", env.t("row.center"), env.t("row.center.description")));
+			draftRows.push(selectRow(view, env, "draftMotion", Prefs.MOTIONS, "motion", env.t("row.motion"), env.t("row.motion.description")));
+			draftRows.push(selectRow(view, env, "draftLayout", Prefs.LAYOUTS, "layout", env.t("row.layout"), env.t("row.layout.description")));
+			draftRows.push(selectRow(view, env, "draftRows", Prefs.ROWS, "rows", env.t("row.rows"), env.t("row.rows.description")));
+			widgetRows(view, env, draftRows, "draft");
+		}
+		return ui.settingsList({ key: "sg-draft", title: env.t("section.newSession") }, draftRows);
+	};
+	const styleList = () => {
+		const styleRows = [
+			selectRow(view, env, "theme", Prefs.THEMES, "theme"),
+			switchRow(view, env, "fullPage"),
+			switchRow(view, env, "depth"),
+			switchRow(view, env, "separators"),
+			sliderRow(view, env, "motionIntensity", 0, 200, 10, "%"),
+		];
+		colorRows(view, env, styleRows, "motionColor", "motionHex");
+		colorRows(view, env, styleRows, "statusColor", "statusHex");
+		styleRows.push(sliderRow(view, env, "fadeSeconds", 0, 60, 1, "s"));
+		styleRows.push(switchRow(view, env, "respectReducedMotion"));
+		return ui.settingsList({ key: "sg-style", title: env.t("section.style") }, styleRows);
+	};
 	return ui.col({ w: "full", gap: 16 }, [
 		previewBlock(view, env),
-		home
-			? ui.settingsList({ key: "sg-home", title: env.t("section.home") }, homeRows)
-			: ui.settingsList({ key: "sg-draft", title: env.t("section.newSession") }, draftRows),
-		ui.settingsList({ key: "sg-style", title: env.t("section.style") }, styleRows),
+		home ? calm(view, env, "sg-home-memo", homeList) : calm(view, env, "sg-draft-memo", draftList),
+		calm(view, env, "sg-style-memo", styleList),
 		ui.row({ w: "full" }, [
 			ui.button({
 				text: env.t("action.reset"),

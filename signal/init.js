@@ -11,7 +11,13 @@ const Signal = require("./signal");
 const Settings = require("./settings");
 const Backdrop = require("./backdrop");
 const Light = require("./light");
-const Art = require("./art");
+const Planner = require("./planner");
+
+const FRAME = 1 / 60;
+const BUSY_MS = 1000 / 30; // between two builds of the block while its square breathes
+const IDLE_MS = 500;
+const STILL_MS = 1000; // less motion
+const LOOK_MS = 1000; // a screen that should be up and has not drawn is asked again
 
 module.exports = plugin.defineWindow((ctx) => {
 	const i18n = ctx.GetService("I18n");
@@ -23,10 +29,14 @@ module.exports = plugin.defineWindow((ctx) => {
 	const layout = ctx.GetService("Layout");
 	const sessions = ctx.GetService("Sessions");
 	const models = ctx.GetService("Models");
+	const servers = ctx.GetService("Servers");
+	const planner = Planner.create();
 	const backdrop = Backdrop.create(
 		ctx,
-		{ v: 1, wgsl: Light.WGSL, art: Art.SHIP },
+		// The ship is 120 KB of text: read only once a theme needs it.
+		{ v: 1, wgsl: Light.WGSL, art: () => require("./art").SHIP },
 		{ shown: () => signal.draftVisible() || signal.homeVisible() },
+		planner,
 	);
 
 	function t(key, args) {
@@ -37,50 +47,29 @@ module.exports = plugin.defineWindow((ctx) => {
 	prefs.Set(Prefs.resolve(prefs.Get()));
 	const changed = ctx.CreateSignal();
 	const tick = ctx.CreateSignal();
-	let running = true;
-	let sleeping = false;
-	let woken = false;
-	let routeGated = false;
-	let beat = 0;
+	let visible = true;
+	let tickAt = 0;
+	let askedAt = 0;
+	let warned = "";
 
-	// Route-gated animation: App.Route() (1.22) names the screen actually on screen, so the loop
-	// can sleep outside Signal's screens; RouteChanged or a slot render wakes it. Hosts without Route keep the
-	// render-time heuristic.
-	if (app != null && typeof app.Route === "function") {
-		try {
-			if (app.RouteChanged != null && typeof app.RouteChanged.Connect === "function") {
-				app.RouteChanged.Connect(() => {
-					if (sleeping) {
-						woken = true;
-					}
-				});
-				routeGated = true;
-			}
-		} catch (_e) {
-			routeGated = false;
-		}
-	}
+	// App.Route() names the screen actually on screen, so the animation can sleep outside Signal's
+	// screens. Hosts without Route keep the render-time heuristic.
+	const routed = app != null && typeof app.Route === "function";
 
-	function routeShowsSignal() {
-		if (!routeGated) {
-			return true;
-		}
+	// One of Signal's screens is open, and its settings keep it on.
+	function routeShowsSignal(p) {
 		try {
-			return Signal.routeShowsSignal(app.Route());
+			const route = app.Route();
+			const off = route && ((route.kind === "home" && !p.home) || (route.kind === "draft" && !p.newSession));
+			return !off && Signal.routeShowsSignal(route);
 		} catch (_e) {
 			return true;
 		}
 	}
 
-	// A slot render means Signal is on screen, whatever the route said a moment ago.
-	function wakeLoop() {
-		if (sleeping) {
-			woken = true;
-		}
-	}
-
-	function signalDrawn() {
-		return signal.draftVisible() || signal.homeVisible() || signal.previewVisible();
+	// A slot drawn in the last 1.5 s is on screen, whatever the route says: it may not have caught up yet.
+	function signalDrawn(p) {
+		return (p.newSession && signal.draftVisible()) || (p.home && signal.homeVisible()) || signal.previewVisible();
 	}
 
 	function patch(values) {
@@ -98,72 +87,99 @@ module.exports = plugin.defineWindow((ctx) => {
 		theme: theme,
 		sessions: sessions,
 		models: models,
+		servers: servers,
 		i18n: i18n,
 		t: t,
 		tick: tick,
 		changed: changed,
 		prefs: prefs,
 		layout: layout,
-		composer: ctx.GetService("Composer"),
 		server: ctx.GetService("Server"),
 		app: app,
 		backdrop: backdrop,
+		planner: planner,
 	});
 
 	prefs.Changed.Connect(() => {
 		changed.Fire();
 	});
-	sessions.Changed.Connect(() => {
+	// Only takes note: a session that streams says so many times a second (see signal.scanDue).
+	sessions.Changed.Connect((session) => {
+		signal.sessionChanged(session);
+	});
+	models.Changed.Connect(() => {
+		signal.sessionChanged(undefined);
+	});
+	servers.Changed.Connect(() => {
+		signal.sessionChanged(undefined);
+	});
+	theme.Changed.Connect(() => {
+		signal.themeChanged();
 		changed.Fire();
 	});
-
-	// One driver, two beats. The moving field is repainted 60 times a second straight into its
-	// surface, without rebuilding the block around it. The block itself (numbers, clock, "ago" times)
-	// is rebuilt twice a second, or 30 times while a session works and its square breathes. A tick a
-	// second under reduced motion, an idle 2 Hz check otherwise. With a
-	// route it naps (a route check every 0.25 s, no ticks) while Signal's screens are off screen.
-	task.spawn(async () => {
-		while (running) {
-			if (routeGated) {
-				// RouteChanged alone is not enough: the host does not always fire it on the way back
-				// to Home or New session, and a loop waiting only on it slept through the screen it
-				// animates. Sleep in quarter-second naps that re-read the route; a render of one of
-				// Signal's slots (or RouteChanged) ends the sleep on the next nap, and a slot drawn in the
-				// last 1.5 s outranks a route that has not caught up yet.
-				woken = false;
-				while (running && !woken && !routeShowsSignal() && !signalDrawn()) {
-					sleeping = true;
-					await task.wait(0.25);
-				}
-				sleeping = false;
-				woken = false;
-				if (!running) {
-					break;
-				}
-			}
-			const p = prefs.Get();
-			const reduced = p.respectReducedMotion && app.ReducedMotion();
-			const shown = (p.newSession && signal.draftVisible()) || (p.home && signal.homeVisible()) || signal.previewVisible();
-			if (shown && !reduced) {
-				beat += 1;
-				if (signal.wantsFrames() ? beat % 2 === 0 : beat % 30 === 0) {
-					tick.Fire();
-				} else {
-					signal.paint();
-				}
-				await task.wait(1 / 60);
-			} else if (shown) {
-				tick.Fire();
-				await task.wait(1);
-			} else {
-				await task.wait(0.5);
-			}
+	app.VisibilityChanged.Connect((on) => {
+		visible = on !== false;
+		if (visible) {
+			tick.Fire();
 		}
 	});
 
+	let step = 0;
+	let stepPrefs = null;
+	function currentPrefs() {
+		const version = prefs.Version();
+		if (stepPrefs === null || version !== step) {
+			step = version;
+			stepPrefs = prefs.Get();
+		}
+		return stepPrefs;
+	}
+
+	// Two beats. The moving field is repainted 60 times a second straight into its surface, without
+	// rebuilding the block around it. The block itself (numbers, clock, "ago" times) is rebuilt twice a
+	// second, or 30 times while a session works and its square breathes, and only the parts whose
+	// content changed are drawn again (view.Memo in signal.js). Once a second under reduced motion.
+	// Off Signal's screens, or with the window hidden, it only looks four times a second whether one is back.
+	function animate() {
+		signal.housekeep();
+		if (!visible) {
+			return Planner.NAP;
+		}
+		const p = currentPrefs();
+		const at = Date.now();
+		if (!signalDrawn(p)) {
+			if (routed && at - tickAt >= LOOK_MS && routeShowsSignal(p)) {
+				tickAt = at;
+				tick.Fire();
+			}
+			return Planner.NAP;
+		}
+		if (signal.scanDue() && at - askedAt >= 250) {
+			askedAt = at;
+			changed.Fire();
+		}
+		const reduced = p.respectReducedMotion && app.ReducedMotion();
+		const busy = !reduced && signal.wantsFrames();
+		// True when the block was built for other surfaces, or other cards, than the ones there are now.
+		const stale = !reduced && signal.paint();
+		const moving = !reduced && signal.animates();
+		if (at - tickAt >= (reduced ? STILL_MS : busy ? BUSY_MS : IDLE_MS) - 4 || (stale && at - tickAt >= 50)) {
+			tickAt = at;
+			tick.Fire();
+		}
+		return moving ? FRAME : busy ? BUSY_MS / 1000 : Planner.NAP;
+	}
+	planner.add(animate, 0, (e) => {
+		const text = String((e && e.message) || e);
+		if (text !== warned) {
+			warned = text;
+			console.warn("signal: " + text);
+		}
+		return 1;
+	});
+
 	ctx.Disposing.Connect(() => {
-		running = false;
-		sleeping = false;
+		planner.dispose();
 		signal.reset();
 		backdrop.dispose();
 	});
@@ -177,7 +193,6 @@ module.exports = plugin.defineWindow((ctx) => {
 			if (!p.home) {
 				return null;
 			}
-			wakeLoop();
 			return signal.home(p, { directory: props ? props.directory : undefined }, view);
 		},
 	});
@@ -191,7 +206,6 @@ module.exports = plugin.defineWindow((ctx) => {
 			if (!p.newSession) {
 				return null;
 			}
-			wakeLoop();
 			return signal.newSession(p, view);
 		},
 	});
@@ -204,6 +218,9 @@ module.exports = plugin.defineWindow((ctx) => {
 		editors: {},
 		previewScreen: "home",
 		previewChanged: ctx.CreateSignal(),
+		// Everything the settings rows show, what is being typed included.
+		version: () =>
+			[prefs.Version(), i18n.Locale().id, theme.Current().id, theme.IsDark()].concat(Object.values(settingsEnv.editors).map((editor) => editor.Version())).join(":"),
 		preview: (view, screen) => {
 			return signal.preview(prefs.Get(), view, screen);
 		},

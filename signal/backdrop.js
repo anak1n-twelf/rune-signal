@@ -48,12 +48,14 @@ M.fade = function (ms) {
 	return t * t * (3 - 2 * t);
 };
 
-// host: { shown() one of Signal's screens is up }
-M.create = function (ctx, scene, host) {
+// host: { shown() one of Signal's screens is up }. scene.art() gives the picture, asked for only when a
+// light needs it. planner: whose task paints the page.
+M.create = function (ctx, scene, host, planner) {
 	let contracts = null;
 	let live = null;
 	let handle = null;
 	let sceneHandle = null;
+	let sceneArt = false;
 	let sent = "";
 	let openedAt = 0;
 	let drawnAt = 0;
@@ -63,11 +65,22 @@ M.create = function (ctx, scene, host) {
 	} catch (_e) {
 		live = null;
 	}
-	try {
-		sceneHandle = scene && contracts !== null ? contracts.Provide(M.SCENE, scene) || null : null;
-	} catch (_e) {
+	function provideScene(art) {
+		if (!scene || contracts === null) {
+			return;
+		}
+		const old = sceneHandle;
 		sceneHandle = null;
+		try {
+			if (old !== null) {
+				old.Withdraw();
+			}
+			sceneHandle = contracts.Provide(M.SCENE, { v: scene.v, wgsl: scene.wgsl, art: art }) || null;
+		} catch (_e) {
+			sceneHandle = null;
+		}
 	}
+	provideScene("");
 
 	function pond() {
 		try {
@@ -76,7 +89,7 @@ M.create = function (ctx, scene, host) {
 			return null;
 		}
 	}
-	const page = scene ? Page.create(ctx, { taken: () => pond() !== null, shown: host.shown }, scene.art) : null;
+	const page = scene ? Page.create(ctx, { taken: () => pond() !== null, shown: host.shown }, scene.art, planner) : null;
 
 	// The deal with whoever paints the page (Pond, or Signal's own shader), or null. Asked on every frame.
 	function active() {
@@ -101,17 +114,22 @@ M.create = function (ctx, scene, host) {
 		}
 	}
 
-	// Describes the light. Sent only when something in it changes.
+	// Describes the light. Sent only when something in it changes. False when it could not be sent.
 	function offer(light) {
 		if (page !== null) {
 			page.light(light);
 		}
 		if (live === null) {
-			return;
+			return true;
+		}
+		// The picture goes first: Pond looks for it as soon as the light asks for it.
+		if (light.art === true && !sceneArt) {
+			sceneArt = true;
+			provideScene(scene ? scene.art() : "");
 		}
 		const text = JSON.stringify(light);
 		if (text === sent) {
-			return;
+			return true;
 		}
 		sent = text;
 		const old = handle;
@@ -123,7 +141,9 @@ M.create = function (ctx, scene, host) {
 			handle = contracts.Provide(M.PROVIDES, light) || null;
 		} catch (_e) {
 			sent = "";
+			return false;
 		}
+		return true;
 	}
 
 	return {

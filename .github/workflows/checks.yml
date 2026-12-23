@@ -18,3 +18,4 @@ jobs:
         run: |
           for f in signal/*.js; do node --check "$f"; done
           node signal/tests/prefs.js
+          node signal/tests/overhaul.js

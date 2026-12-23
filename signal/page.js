@@ -10,6 +10,7 @@
 // Text takes the light of whatever it stands on. Dark themes only: a light is not seen on white.
 
 const Light = require("./light");
+const Planner = require("./planner");
 
 const M = {};
 
@@ -21,6 +22,8 @@ const GONE_MS = 700; // the last frame of a screen stays up a little after it cl
 const OFF_SECONDS = 0.15; // Signal goes back to its own colours before the shader stops
 const COMPILE_SECONDS = 120;
 const FRAME = 1 / 60;
+const ART_TRIES = 3; // then not again until the window comes back
+const ART_WAIT_MS = 2000; // after the first failure, four times as long after the next
 const ART_SIZES = [1024, 128]; // the picture and the tiny copy that is blurred behind cards
 
 M.WGSL = `
@@ -118,9 +121,19 @@ fn fs_main(in: RuneShaderIn) -> @location(0) vec4<f32> {
 }
 `;
 
+// The same few colours are asked for on every frame.
+let packed = new Map();
 function pack(hex) {
-	const m = /^#?([0-9a-f]{6})/i.exec(String(hex));
-	return m === null ? 0 : parseInt(m[1], 16);
+	let v = packed.get(hex);
+	if (v === undefined) {
+		const m = /^#?([0-9a-f]{6})/i.exec(String(hex));
+		v = m === null ? 0 : parseInt(m[1], 16);
+		if (packed.size > 64) {
+			packed = new Map();
+		}
+		packed.set(hex, v);
+	}
+	return v;
 }
 // The card's flat colour: a step above the page and never equal to it. One point more of blue keeps it
 // apart from every grey of the theme.
@@ -174,7 +187,8 @@ M.values = function (c, light, on, base, side, art) {
 };
 
 // host: { taken() another plugin paints the window, shown() one of Signal's screens is up }
-M.create = function (ctx, host, picture) {
+// picture: the ship as a data: URL, or a function that gives it. planner: whose task does the work.
+M.create = function (ctx, host, picture, planner) {
 	const service = (name) => {
 		try {
 			return ctx.GetService(name) || null;
@@ -188,7 +202,7 @@ M.create = function (ctx, host, picture) {
 	const layout = service("Layout");
 	const app = service("App");
 	const clocks = M.clocks();
-	const s = { id: null, block: null, handle: null, ready: false, failed: false, light: null, art: [], artBusy: false, flip: 0, visible: true, disposed: false, stopAt: 0, since: 0 };
+	const s = { id: null, block: null, handle: null, ready: false, failed: false, light: null, art: [], artBusy: false, artTries: 0, artAt: 0, flip: 0, visible: true, disposed: false, stopAt: 0, since: 0, sent: null };
 
 	function wanted() {
 		return !s.disposed && !s.failed && s.light !== null && (s.light.kind > 0 || s.light.mist > 0) && theme !== null && theme.IsDark() && !host.taken();
@@ -213,8 +227,14 @@ M.create = function (ctx, host, picture) {
 		}
 	}
 	function push(on) {
-		if (s.block !== null) {
-			shaders.SetUniforms(s.block, M.values(clocks, s.light, on, base(), side(), s.art.length > 0));
+		if (s.block === null) {
+			return;
+		}
+		const next = M.values(clocks, s.light, on, base(), side(), s.art.length > 0);
+		// A light that stands still sends nothing, so the window is not drawn again for it.
+		if (s.sent === null || next.some((v, i) => v !== s.sent[i])) {
+			s.sent = next;
+			shaders.SetUniforms(s.block, next);
 		}
 	}
 	function withdraw() {
@@ -242,19 +262,33 @@ M.create = function (ctx, host, picture) {
 		if (s.artBusy || (s.art.length > 0 && !again) || s.light === null || !s.light.art || images === null) {
 			return;
 		}
+		if (s.artTries >= ART_TRIES || Date.now() < s.artAt) {
+			return;
+		}
 		s.artBusy = true;
 		s.flip = 1 - s.flip;
 		task.spawn(async () => {
-			const ids = ART_SIZES.map((size) => images.Load(picture, { maxSize: size - s.flip }) || null);
-			const status = (id) => (id === null ? "failed" : String((images.State(id) || {}).status || ""));
-			for (let i = 0; i < 100 && !s.disposed && ids.some((id) => status(id) === "loading"); i += 1) {
-				await task.wait(0.1);
+			const ids = [];
+			let loaded = false;
+			try {
+				const source = typeof picture === "function" ? picture() : picture;
+				ART_SIZES.forEach((size) => ids.push(images.Load(source, { maxSize: size - s.flip }) || null));
+				const status = (id) => (id === null ? "failed" : String((images.State(id) || {}).status || ""));
+				for (let i = 0; i < 100 && !s.disposed && ids.some((id) => status(id) === "loading"); i += 1) {
+					await task.wait(0.1);
+				}
+				loaded = ids.every((id) => status(id) === "loaded");
+			} catch (_e) {
+				loaded = false;
 			}
 			s.artBusy = false;
-			if (s.disposed || !ids.every((id) => status(id) === "loaded")) {
+			if (s.disposed || !loaded) {
 				ids.forEach((id) => drop(images.Release, id));
+				s.artAt = Date.now() + ART_WAIT_MS * Math.pow(4, s.artTries);
+				s.artTries += 1;
 				return;
 			}
+			s.artTries = 0;
 			const old = s.art;
 			s.art = ids;
 			if (old.length === 0 && s.light !== null && s.light.from !== null) {
@@ -290,68 +324,72 @@ M.create = function (ctx, host, picture) {
 		return s.ready;
 	}
 
-	async function run() {
-		await task.wait(WAIT_SECONDS);
-		let last = Date.now();
-		let upAt = 0;
-		while (!s.disposed && !s.failed) {
-			const now = Date.now();
-			const want = wanted();
-			if (want && host.shown()) {
-				if (now - upAt > GONE_MS) {
-					clocks.rise = 0;
-					if (s.light.from !== null) {
-						clocks.time = s.light.from;
-					}
+	let last = Date.now();
+	let upAt = 0;
+	function step() {
+		if (s.disposed || s.failed) {
+			withdraw();
+			return null;
+		}
+		const now = Date.now();
+		const want = wanted();
+		if (want && host.shown()) {
+			if (now - upAt > GONE_MS) {
+				clocks.rise = 0;
+				if (s.light.from !== null) {
+					clocks.time = s.light.from;
 				}
-				upAt = now;
 			}
-			const up = want && now - upAt < GONE_MS;
-			if (up) {
-				s.stopAt = 0;
-				if (s.handle === null) {
-					start();
-				}
+			upAt = now;
+		}
+		const up = want && now - upAt < GONE_MS;
+		if (up) {
+			s.stopAt = 0;
+			if (s.handle === null) {
+				start();
+			}
+			// A hidden window paints nothing: the picture stays where it was and goes on moving when it is back.
+			if (s.visible) {
 				loadArt(false);
 				if (!s.failed && compiled()) {
 					M.advance(clocks, s.light, (now - last) / 1000);
 					push(true);
 				}
-			} else if (s.handle !== null) {
-				if (host.taken()) {
-					withdraw();
-				} else if (s.stopAt === 0) {
-					s.stopAt = now + OFF_SECONDS * 1000;
-				} else if (now >= s.stopAt) {
-					withdraw();
-				}
 			}
-			last = now;
-			const moving = up && s.ready && s.visible && !(s.light.still && clocks.rise >= 1);
-			await task.wait(moving ? FRAME : 0.1);
+		} else if (s.handle !== null) {
+			if (host.taken()) {
+				withdraw();
+			} else if (s.stopAt === 0) {
+				s.stopAt = now + OFF_SECONDS * 1000;
+			} else if (now >= s.stopAt) {
+				withdraw();
+			}
 		}
-		withdraw();
+		last = now;
+		const moving = up && s.ready && s.visible && !(s.light.still && clocks.rise >= 1);
+		return moving ? FRAME : up || s.handle !== null ? 0.1 : Planner.NAP;
 	}
 
 	if (shaders !== null && typeof shaders.SetWindowShader === "function" && typeof task !== "undefined") {
 		try {
 			app.VisibilityChanged.Connect((visible) => {
 				s.visible = visible !== false;
-				if (s.visible && s.art.length > 0) {
-					loadArt(true);
+				if (s.visible) {
+					s.artTries = 0;
+					s.artAt = 0;
+					if (s.art.length > 0) {
+						loadArt(true);
+					}
 				}
 			});
 		} catch (_e) {
 			// an older host
 		}
-		task.spawn(async () => {
-			try {
-				await run();
-			} catch (e) {
-				s.failed = true;
-				withdraw();
-				console.warn("signal: the page light stopped: " + String((e && e.message) || e));
-			}
+		(planner || Planner.create()).add(step, WAIT_SECONDS, (e) => {
+			s.failed = true;
+			withdraw();
+			console.warn("signal: the page light stopped: " + String((e && e.message) || e));
+			return null;
 		});
 	} else {
 		s.failed = true;

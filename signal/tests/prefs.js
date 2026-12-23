@@ -138,7 +138,7 @@ check("locales have the same keys", () => {
 check("manifest declares contract 1.22", () => {
   const toml = fs.readFileSync(path.join(__dirname, "..", "plugin.toml"), "utf8");
   assert.match(toml, /^contract = "1\.22"\r?$/m);
-  assert.match(toml, /^version = "0\.8\.0"\r?$/m);
+  assert.match(toml, /^version = "0\.9\.0"\r?$/m);
 });
 check("routeShowsSignal gates on Signal screens", () => {
   const Signal = require("../signal.js");

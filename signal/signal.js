@@ -17,14 +17,15 @@ const ui = require("@opencode/ui");
 const Widgets = require("./widgets");
 const Prefs = require("./prefs");
 const Light = require("./light");
-const Art = require("./art");
 const Center = require("./center");
+const Planner = require("./planner");
 
 const M = {};
 
 const DAY = 86400000;
 const HOUR = 3600000;
 const N = 84; // 12 weeks of days kept for the grid
+const ON_SCREEN_MS = 1500; // a screen drawn this recently is still up
 
 // os.clock() stand-in: seconds since this module loaded (Psychoscript has no `performance`).
 const CLOCK0 = Date.now();
@@ -144,8 +145,10 @@ function routeShowsSignal(route) {
 	return route.kind === "settings" && route.settingsPage === "signal";
 }
 
-// hourly.json: { version: 1, samples: [{ t, used }] }. Only readings from the last five hours are
-// kept, parsed defensively because the file is plain JSON on disk.
+// hourly.json: { version: 2, samples: [{ t, used, server }] }. Only readings from the last five hours are
+// kept, parsed defensively because the file is plain JSON on disk. Version 1 did not say which server a
+// reading came from: those have no `server` until adoptHistory gives them one.
+const SERVER_READINGS = 1000;
 function parseHourlyHistory(text, nowMs) {
 	let parsed;
 	try {
@@ -167,14 +170,25 @@ function parseHourlyHistory(text, nowMs) {
 		if (nowMs - t >= 5 * HOUR) {
 			continue;
 		}
-		out.push({ t: t, used: clamp(used, 0, 100) });
+		const reading = { t: t, used: clamp(used, 0, 100) };
+		if (typeof item.server === "string") {
+			reading.server = item.server;
+		}
+		out.push(reading);
 	}
-	out.sort((a, b) => a.t - b.t);
-	return out.slice(-1000);
+	out.sort((a, b) => b.t - a.t);
+	const counts = new Map();
+	return out
+		.filter((reading) => {
+			const count = (counts.get(reading.server) ?? 0) + 1;
+			counts.set(reading.server, count);
+			return count <= SERVER_READINGS;
+		})
+		.reverse();
 }
 
 function serializeHourlyHistory(samples) {
-	return JSON.stringify({ version: 1, samples: samples });
+	return JSON.stringify({ version: 2, samples: samples });
 }
 
 function newSignal(env) {
@@ -189,6 +203,7 @@ function newSignal(env) {
 	const changed = env.changed;
 	const layoutService = env.layout;
 	const app = env.app;
+	const planner = env.planner || Planner.create();
 
 	// Rune gives a plugin no window size, only Layout:Narrow (the phone-width layout). Narrow windows
 	// get a two-column grid and no flank, so the cards never pile up in a wrapped row.
@@ -200,7 +215,7 @@ function newSignal(env) {
 		}
 	}
 
-	const state = { cache: null, fieldId: null, fieldBuf: null, lastDraft: 0, lastHome: 0 };
+	const state = { cache: null, lastDraft: 0, lastHome: 0, lastPreview: 0, broken: {}, marks: {}, busyIds: new Map(), dirty: false, urgent: false, themes: 0, scenes: {} };
 
 	function now() {
 		return tonumber(system.Now()) ?? 0;
@@ -243,9 +258,26 @@ function newSignal(env) {
 	// after a session stops thinking. Tokens are everything the provider processed: input,
 	// output, reasoning and cache traffic, as go-usage counts them.
 
+	// Each server keeps its own books: every reading is asked of the server this window works with, by
+	// name, and kept under that name, so a tab of another server never shows these numbers as its own.
 	const server = env.server;
 	const LEDGER_DAYS = 14;
-	state.ledger = new Map();
+	const LEDGER_EVERY = 15000;
+	state.ledger = new Map(); // "<server>|<start of day>" -> { from, tokens, cost, complete }
+
+	function serverKey() {
+		try {
+			return str(env.servers.Current());
+		} catch (_e) {
+			return "";
+		}
+	}
+	function read(path, key) {
+		return server.RequestAsync("GET", path, undefined, key !== "" ? { server: key } : undefined);
+	}
+	function onScreen(t0) {
+		return t0 - state.lastHome < ON_SCREEN_MS || t0 - state.lastDraft < ON_SCREEN_MS || t0 - state.lastPreview < ON_SCREEN_MS;
+	}
 
 	function processed(tokens) {
 		if (typeof tokens !== "object" || tokens === null) {
@@ -261,11 +293,11 @@ function newSignal(env) {
 		);
 	}
 
-	async function fetchDay(from, to) {
+	async function fetchDay(from, to, key) {
 		const path = `/api/experimental/session/stats?from=${Math.trunc(from)}&to=${Math.trunc(to)}&tools=none`;
 		let res;
 		try {
-			res = await server.RequestAsync("GET", path);
+			res = await read(path, key);
 		} catch (e) {
 			return null;
 		}
@@ -292,7 +324,7 @@ function newSignal(env) {
 				cost += tonumber(usage.cost) ?? 0;
 			}
 		}
-		return { tokens: tokens, cost: cost };
+		return { from: from, tokens: tokens, cost: cost, complete: to >= from + DAY };
 	}
 
 	function dayStart(nowMs) {
@@ -300,69 +332,97 @@ function newSignal(env) {
 		return Math.floor((nowMs + offset * 1000) / DAY) * DAY - offset * 1000;
 	}
 
-	async function refreshLedger() {
-		if (state.ledgerBusy) {
-			return;
-		}
+	async function refreshLedger(key) {
 		state.ledgerBusy = true;
+		let news = false;
 		try {
 			const nowMs = now();
 			const today = dayStart(nowMs);
 			for (let i = 0; i <= LEDGER_DAYS - 1; i++) {
-				if (state.disposed) {
+				if (state.disposed || serverKey() !== key) {
 					break;
 				}
 				const from = today - i * DAY;
-				if (i === 0 || !state.ledger.has(from)) {
-					const entry = await fetchDay(from, i === 0 ? nowMs : from + DAY);
-					if (entry) {
-						state.ledger.set(from, entry);
-					} else if (i === 0) {
-						break; // endpoint missing or server down: try again next round
-					}
+				const id = key + "|" + from;
+				const old = state.ledger.get(id);
+				// A day last read before it was over is read once more.
+				if (old && old.complete) {
+					continue;
+				}
+				const entry = await fetchDay(from, i === 0 ? nowMs : from + DAY, key);
+				if (entry) {
+					news = news || !old || old.tokens !== entry.tokens || old.cost !== entry.cost;
+					state.ledger.set(id, entry);
+				} else if (i === 0) {
+					break; // endpoint missing or server down: try again next round
+				}
+			}
+			for (const [id, entry] of Array.from(state.ledger.entries())) {
+				if (entry.from < today - LEDGER_DAYS * DAY) {
+					state.ledger.delete(id);
 				}
 			}
 		} finally {
 			state.ledgerBusy = false;
 		}
-		state.cache = null;
-		changed.Fire();
+		if (news && !state.disposed) {
+			state.cache = null;
+			changed.Fire();
+		}
+	}
+
+	function complain(what, wait) {
+		return (e) => {
+			const text = what + ": " + String((e && e.message) || e);
+			if (state.warned !== text) {
+				state.warned = text;
+				console.warn("signal: " + text);
+			}
+			return wait;
+		};
 	}
 
 	if (server) {
-		task.spawn(async () => {
-			let lastAt = -Infinity;
-			let lastBusy = 0;
-			while (!state.disposed) {
+		let ledgerAt = -Infinity;
+		let ledgerKey = "";
+		let lastBusy = 0;
+		planner.add(
+			() => {
 				const t0 = now();
-				const shown = t0 - state.lastHome < 1500 || t0 - state.lastDraft < 1500 || t0 - (state.lastPreview ?? 0) < 1500;
-				const busy = state.busyCount ?? 0;
-				if (t0 - lastAt > (shown ? 15000 : 120000) || busy < lastBusy) {
-					lastAt = t0;
-					await refreshLedger();
+				// Read once at the start, so the first screen opens with its numbers, and then only on screen.
+				if (!state.ledgerBusy && (ledgerAt === -Infinity || onScreen(t0))) {
+					const busy = state.busyCount ?? 0;
+					const key = serverKey();
+					if (t0 - ledgerAt > LEDGER_EVERY || busy < lastBusy || key !== ledgerKey) {
+						ledgerAt = t0;
+						ledgerKey = key;
+						refreshLedger(key).catch(complain("token stats", 0));
+					}
+					lastBusy = busy;
 				}
-				lastBusy = busy;
-				await task.wait(1);
-			}
-		});
+				return state.disposed ? null : Planner.NAP;
+			},
+			0,
+			complain("token stats", 1),
+		);
 	}
 
 	// ── Go limits ───────────────────────────────────────────────────────────────────────────
 	// The OpenCode Go allowance, read once for the whole plugin the way go-usage's store does it:
 	// one request in flight, every 30 s while a visible Signal screen holds a quota or limits widget and none otherwise,
 	// the last good reading kept (and marked stale) when a read fails, never an await in render.
-	// The endpoint is the local OpenCode server this plugin already talks to; no Http, no keys and
-	// nothing leaves the machine. The arithmetic is go-usage's model.js: windowStart, viewWindow,
-	// viewWindows, tightest, shownPercent and level.
+	// The endpoint is the OpenCode server this plugin already talks to; no Http and no keys. The arithmetic
+	// is go-usage's model.js: windowStart, viewWindow, viewWindows, tightest, shownPercent and level.
 
 	const LIMITS_PATH = "/api/experimental/usage/limits";
 	const LIMITS_EVERY = 30000;
 	const LIMIT_KEYS = ["rolling", "weekly", "monthly"];
 
-	state.limits = { info: undefined, failed: false, updatedAt: 0 };
+	state.limits = new Map(); // server -> { info, failed, updatedAt }
 	state.limitsBusy = false;
 	state.limitsView = null;
-	state.limitsBucket = -1;
+	state.limitsBucket = "";
+	state.limitsGen = 0; // counts the views, for the memos of the cards that draw one
 	state.limitsWanted = -Infinity; // the last render that drew a quota, limits or hourly widget
 	// Our own readings of the five-hour window, newest last: the endpoint only gives the current
 	// reading, so the Hourly widget draws the history this plugin has sampled (persisted to
@@ -371,6 +431,14 @@ function newSignal(env) {
 	state.hourHistLoading = false;
 	state.hourHistSaving = false;
 	state.hourHistDirty = false;
+	function limitsOf(key) {
+		let L = state.limits.get(key);
+		if (!L) {
+			L = { info: undefined, failed: false, updatedAt: 0 };
+			state.limits.set(key, L);
+		}
+		return L;
+	}
 	const HOUR_BUCKETS = 20; // 20 bars of 15 minutes over the five hours
 	const BUCKET_MS = 15 * 60000;
 
@@ -498,8 +566,8 @@ function newSignal(env) {
 
 	// The reading the widgets draw, computed once and not per widget: the three windows with their
 	// pace, the one that binds first, its remaining percentage and the budgets.
-	function normalizeLimits(nowMs) {
-		const L = state.limits;
+	function normalizeLimits(nowMs, key) {
+		const L = limitsOf(key);
 		const view = {
 			status: "loading",
 			stale: L.failed === true && isTable(L.info),
@@ -517,13 +585,13 @@ function newSignal(env) {
 			view.status = isTable(L.info) ? "none" : L.failed ? "error" : "loading";
 			return view;
 		}
-		for (const key of LIMIT_KEYS) {
-			if (isTable(go[key])) {
-				view.windows.push(windowView(key, go[key], nowMs));
+		for (const name of LIMIT_KEYS) {
+			if (isTable(go[name])) {
+				view.windows.push(windowView(name, go[name], nowMs));
 			}
 		}
 		view.budgets = budgetViews(L.info);
-		view.hourly = hourlyView(nowMs);
+		view.hourly = hourlyView(nowMs, key);
 		if (view.windows.length === 0) {
 			view.status = "none";
 			return view;
@@ -551,13 +619,19 @@ function newSignal(env) {
 
 	// The five-hour window as 20 bars: each 15-minute bucket takes the latest reading in it, or null
 	// when this plugin has not sampled that stretch. Newest bar last.
-	function hourlyView(nowMs) {
+	function hourlyView(nowMs, key) {
+		adoptHistory(key);
 		const buckets = [];
 		for (let i = 0; i < HOUR_BUCKETS; i++) {
 			buckets.push(null);
 		}
 		let current = null;
+		let samples = 0;
 		for (const p of state.hourHist) {
+			if ((p.server ?? "") !== key) {
+				continue;
+			}
+			samples += 1;
 			const age = nowMs - p.t;
 			if (age < 0 || age >= 5 * HOUR) {
 				continue;
@@ -568,18 +642,32 @@ function newSignal(env) {
 			}
 			current = p.used;
 		}
-		return { buckets: buckets, current: current, samples: state.hourHist.length };
+		return { buckets: buckets, current: current, samples: samples };
+	}
+
+	// Readings saved before servers were told apart go to the first server asked about: for whoever has
+	// only one, that is where they came from.
+	function adoptHistory(key) {
+		if (key === "") {
+			return;
+		}
+		for (const p of state.hourHist) {
+			if (p.server === undefined) {
+				p.server = key;
+			}
+		}
 	}
 
 	// Keep one reading per refresh of the five-hour window, and forget the ones older than five hours.
-	function recordHour(data, nowMs) {
+	function recordHour(data, nowMs, key) {
 		const go = isTable(data) ? data.go : undefined;
 		const rolling = isTable(go) ? go.rolling : undefined;
 		if (!isTable(rolling)) {
 			return;
 		}
 		const used = clamp(tonumber(rolling.percent) ?? 0, 0, 100);
-		state.hourHist.push({ t: nowMs, used: used });
+		adoptHistory(key);
+		state.hourHist.push(key !== "" ? { t: nowMs, used: used, server: key } : { t: nowMs, used: used });
 		while (state.hourHist.length > 0 && nowMs - state.hourHist[0].t >= 5 * HOUR) {
 			state.hourHist.shift();
 		}
@@ -609,11 +697,8 @@ function newSignal(env) {
 				return;
 			}
 			const merged = new Map();
-			for (const p of loaded) {
-				merged.set(p.t, p);
-			}
-			for (const p of state.hourHist) {
-				merged.set(p.t, p);
+			for (const p of loaded.concat(state.hourHist)) {
+				merged.set(p.t + "|" + (p.server ?? ""), p);
 			}
 			const hist = [];
 			for (const p of merged.values()) {
@@ -664,41 +749,40 @@ function newSignal(env) {
 	// Memoised on a 15 s bucket: pace and the reset timer move with the clock, but no render pays
 	// for the window arithmetic twice inside one tick of it.
 	function limitsFor(nowMs) {
-		const bucket = Math.floor(nowMs / 15000);
+		const key = serverKey();
+		const bucket = key + "|" + Math.floor(nowMs / 15000);
 		if (state.limitsView !== null && state.limitsBucket === bucket) {
 			return state.limitsView;
 		}
-		state.limitsView = normalizeLimits(nowMs);
+		state.limitsView = normalizeLimits(nowMs, key);
 		state.limitsBucket = bucket;
+		state.limitsGen += 1;
 		return state.limitsView;
 	}
 
-	async function refreshLimits() {
-		if (!server || state.limitsBusy) {
-			return;
-		}
+	async function refreshLimits(key) {
 		state.limitsBusy = true;
-		let ok = true;
 		let res;
 		try {
-			res = await server.RequestAsync("GET", LIMITS_PATH);
+			res = await read(LIMITS_PATH, key);
 		} catch (e) {
-			ok = false;
+			res = undefined;
 		}
 		state.limitsBusy = false;
 		if (state.disposed) {
 			return;
 		}
-		if (ok && isTable(res) && res.ok === true && isTable(res.json)) {
-			state.limits.info = res.json.data;
-			state.limits.failed = false;
-			state.limits.updatedAt = now();
-			recordHour(res.json.data, state.limits.updatedAt);
+		const L = limitsOf(key);
+		if (isTable(res) && res.ok === true && isTable(res.json)) {
+			L.info = res.json.data;
+			L.failed = false;
+			L.updatedAt = now();
+			recordHour(res.json.data, L.updatedAt, key);
 		} else {
 			// Keep the last good reading; `stale` dims both cards until a read succeeds again.
-			state.limits.failed = true;
-			if (state.limits.updatedAt === 0) {
-				state.limits.updatedAt = now();
+			L.failed = true;
+			if (L.updatedAt === 0) {
+				L.updatedAt = now();
 			}
 		}
 		state.limitsView = null;
@@ -706,19 +790,25 @@ function newSignal(env) {
 	}
 
 	if (server) {
-		task.spawn(async () => {
-			let lastAt = -Infinity;
-			while (!state.disposed) {
+		let limitsAt = -Infinity;
+		let limitsKey = "";
+		planner.add(
+			() => {
 				const t0 = now();
 				// Only a render that drew a Go widget asks for a reading, so nothing is read for users who never pick one.
-				const wanted = t0 - state.limitsWanted < 1500;
-				if (wanted && t0 - lastAt > LIMITS_EVERY) {
-					lastAt = t0;
-					await refreshLimits();
+				if (!state.limitsBusy && t0 - state.limitsWanted < ON_SCREEN_MS) {
+					const key = serverKey();
+					if (t0 - limitsAt > LIMITS_EVERY || key !== limitsKey) {
+						limitsAt = t0;
+						limitsKey = key;
+						refreshLimits(key).catch(complain("Go limits", 0));
+					}
 				}
-				await task.wait(1);
-			}
-		});
+				return state.disposed ? null : Planner.NAP;
+			},
+			0,
+			complain("Go limits", 1),
+		);
 	}
 
 	// "3h 12m", "2d 4h", "45m", "<1m".
@@ -749,12 +839,51 @@ function newSignal(env) {
 		return [];
 	}
 
-	// One scan of root sessions, cached for a second.
-	function scan(nowMs, offset) {
+	// One scan of root sessions. Kept until a session changes (then once a second at most, and at once
+	// when one starts or stops working), the day turns, the ledger has news or the server is another.
+	// SCAN_MAX is for what no event announces, such as a deleted session.
+	const SCAN_GAP = 1000;
+	const SCAN_URGENT = 100;
+	const SCAN_MAX = 10000;
+
+	function scanDue() {
 		const cache = state.cache;
-		if (cache && nowMs >= cache.at && nowMs - cache.at < 1000) {
+		if (cache === null) {
+			return false; // the render that needs it makes it
+		}
+		const age = now() - cache.at;
+		return age < 0 || age >= SCAN_MAX || (state.dirty && age >= SCAN_GAP) || (state.urgent && age >= SCAN_URGENT);
+	}
+
+	function sessionChanged(session) {
+		state.dirty = true;
+		if (isTable(session) && (session.parentId === undefined || session.parentId === null)) {
+			if ((session.busy === true) !== (state.busyIds.get(session.serverId + "|" + session.id) === true)) {
+				state.urgent = true;
+			}
+		}
+	}
+
+	// A number per field of the scan that moves only when its content does: what the memos are built on.
+	function mark(scanned) {
+		for (const [field, value] of Object.entries(scanned)) {
+			const text = JSON.stringify(value);
+			const old = state.marks[field];
+			if (!old || old.text !== text) {
+				state.marks[field] = { text: text, n: old ? old.n + 1 : 1 };
+			}
+		}
+	}
+
+	function scan(nowMs, offset) {
+		const key = serverKey();
+		const cache = state.cache;
+		if (cache && cache.key === key && cache.offset === offset && nowMs < cache.dayEnd && !scanDue()) {
 			return cache;
 		}
+		state.dirty = false;
+		state.urgent = false;
+		const busyIds = new Map();
 		const localNow = nowMs + offset * 1000;
 		const todayLocal = Math.floor(localNow / DAY) * DAY;
 		const today = todayLocal - offset * 1000;
@@ -785,6 +914,7 @@ function newSignal(env) {
 				const updated = tonumber(session.updated) ?? 0;
 				if (session.busy === true) {
 					busy += 1;
+					busyIds.set(session.serverId + "|" + session.id, true);
 				}
 				// Context in use at the last step (what the Context tab shows), not a total.
 				let ctxTokens = 0;
@@ -854,7 +984,7 @@ function newSignal(env) {
 		// Tokens (and cost, when known) come from the server's per-day ledger, never from
 		// Session.usage, which is only the context at a session's last step.
 		for (let i = 1; i <= N; i++) {
-			const entry = state.ledger.get(days[i].at);
+			const entry = state.ledger.get(key + "|" + days[i].at);
 			if (entry) {
 				days[i].tokens = entry.tokens;
 				days[i].cost = entry.cost;
@@ -942,14 +1072,13 @@ function newSignal(env) {
 		for (let i = N - 29; i <= N - 1; i++) {
 			avgSum += days[i].count;
 		}
-		state.cache = {
+		const found = {
 			recent: recent,
 			statuses: statuses,
 			todayMarks: todayMarks,
 			projects: projectList,
 			weekdays: weekdays,
 			context: context,
-			at: nowMs,
 			offset: offset,
 			weekday: weekday,
 			days: days,
@@ -967,6 +1096,9 @@ function newSignal(env) {
 			avg: (days[N].count + avgSum) / 30,
 			activeDays: activeDays,
 		};
+		mark(found);
+		state.busyIds = busyIds;
+		state.cache = Object.assign({ at: nowMs, key: key, dayEnd: today + DAY }, found);
 		return state.cache;
 	}
 
@@ -987,17 +1119,67 @@ function newSignal(env) {
 	}
 
 	// What the big number says; center.js has the choices.
-	function centerValue(p, s, screen) {
-		return Center.value(screen === "home" ? p.homeCenter : p.draftCenter, s, {
+	function centerValue(choice, s, nowMs) {
+		return Center.value(choice, s, {
 			compact: compact,
 			money: money,
 			t: t,
-			time: () => localParts(now(), s.offset).map(pad2).join(":"),
-			limits: () => {
-				state.limitsWanted = now();
-				return limitsFor(now());
-			},
+			time: () => localParts(nowMs, s.offset).map(pad2).join(":"),
+			limits: () => limitsFor(nowMs),
 		});
+	}
+
+	// ── Memos ───────────────────────────────────────────────────────────────────────────────
+	// The block is rebuilt up to 30 times a second for one square that breathes. Everything else sits in
+	// a memo, whose version names all it is drawn with.
+
+	function memo(view, key, version, build) {
+		return view != null && typeof view.Memo === "function" ? view.Memo(key, version, build) : build();
+	}
+	function prefsStamp(p) {
+		return env.prefs && typeof env.prefs.Version === "function" ? env.prefs.Version() : JSON.stringify(p);
+	}
+	// The theme and the language.
+	function look() {
+		return [theme.Current().id, theme.IsDark(), state.themes, theme.Resolve(INK), theme.Resolve("surface-1"), theme.Resolve("text-muted"), i18n.Locale().id].join(",");
+	}
+	function marksOf(fields) {
+		return fields.map((field) => (state.marks[field] ? state.marks[field].n : 0)).join(",");
+	}
+	// The tick while a square breathes, so what holds it is drawn on every beat. Otherwise nothing.
+	function breath(s, still) {
+		return s.busy > 0 && !still ? "t" + tick.Version() : "";
+	}
+	function minutesAgo(nowMs, at) {
+		return Math.max(0, Math.floor((nowMs - at) / 60000));
+	}
+	// What a widget may ask for in `needs` besides the fields of the scan.
+	const NEEDS = {
+		"@day": (c) => Math.floor((c.now + c.s.offset * 1000) / DAY),
+		"@hour": (c) => c.hour,
+		"@minute": (c) => c.hour * 60 + c.minute,
+		"@ago": (c) => c.s.recent.map((item) => minutesAgo(c.now, item.updated)).join(","),
+		"@limits": (c) => {
+			limitsFor(c.now);
+			return state.limitsGen;
+		},
+		"@dot": (c) => breath(c.s, c.still),
+	};
+	function needsVersion(needs, c) {
+		if (!needs) {
+			state.loose = (state.loose ?? 0) + 1; // a widget that does not say is drawn every time
+			return "l" + state.loose;
+		}
+		return needs.map((need) => (NEEDS[need] ? NEEDS[need](c) : marksOf([need]))).join(";");
+	}
+	// The date as the headers show it: asked of the host once a minute.
+	function dateTime(nowMs, hour, minute, seen) {
+		const version = [Math.floor(nowMs / 60000), hour, minute, seen].join("|");
+		if (state.dateVersion !== version) {
+			state.dateVersion = version;
+			state.dateText = i18n.Date(nowMs, "monthDay") + "  " + pad2(hour) + ":" + pad2(minute);
+		}
+		return state.dateText;
 	}
 
 	function greeting(p, hour) {
@@ -1011,7 +1193,7 @@ function newSignal(env) {
 	}
 
 	function ago(nowMs, at) {
-		const mins = Math.max(0, Math.floor((nowMs - at) / 60000));
+		const mins = minutesAgo(nowMs, at);
 		if (mins < 60) {
 			return t("signal.ago.m", { n: Math.max(1, mins) });
 		} else if (mins < 1440) {
@@ -1067,6 +1249,7 @@ function newSignal(env) {
 		state.surf = state.surf || {};
 		let s = state.surf[key];
 		if (s && s.w === w && s.h === h) {
+			s.used = osClock();
 			return s;
 		}
 		if (s) {
@@ -1077,9 +1260,33 @@ function newSignal(env) {
 			delete state.surf[key];
 			return null;
 		}
-		s = { id: id, w: w, h: h, buf: new Uint8Array(w * h * 4), sig: "" };
+		s = { id: id, w: w, h: h, buf: new Uint8Array(w * h * 4), sig: "", used: osClock() };
 		state.surf[key] = s;
 		return s;
+	}
+
+	// Says a surface is still on screen though nothing was drawn into it, and names it for a memo.
+	function held(key) {
+		const s = state.surf ? state.surf[key] : undefined;
+		if (!s) {
+			return "-";
+		}
+		s.used = osClock();
+		return s.id + ":" + str((images.State(s.id) || {}).status);
+	}
+
+	// Gives back the surfaces of backgrounds and dials nobody has drawn for a while. "A while" counts from
+	// the last one drawn, not from now: with the window hidden nothing is drawn and all of it is kept.
+	const SURFACE_KEEP = 8; // seconds
+	function dropSpare() {
+		const all = Object.entries(state.surf || {});
+		const last = all.reduce((most, [, s]) => Math.max(most, s.used), 0);
+		for (const [key, s] of all) {
+			if (last - s.used > SURFACE_KEEP) {
+				images.Release(s.id);
+				delete state.surf[key];
+			}
+		}
 	}
 
 	// ── Dials ───────────────────────────────────────────────────────────────────────────────
@@ -1216,7 +1423,7 @@ function newSignal(env) {
 		if (!state.depth) {
 			return content;
 		}
-		const over = handedOver();
+		const over = state.over;
 		if (over) {
 			// One opaque plate in the colour agreed with Pond, which draws the glass there.
 			return ui.box({ w: CELL_W + PLATE_PX * 2, radius: PLATE_RADIUS, fill: over.card, border: "border-weak", shadow: "floating", px: PLATE_PX, py: PLATE_PY }, [content]);
@@ -1343,12 +1550,18 @@ function newSignal(env) {
 		const tall = (flank ? 170 : 160) + (rows - (flank ? 1 : 0)) * 178;
 		return [0.5, DRAFT_TOP + tall / 2, flank && rows <= 1 ? 500 : 600, tall / 2 + 60];
 	}
-	function offerLight(p, kind, busy, still, area) {
+	// Leaves the light ready for housekeep() to hand over: a render only draws.
+	function describeLight(p, kind, busy, still, area, stamp) {
 		if (!env.backdrop) {
 			return;
 		}
+		const version = [stamp, kind, busy, still, area.join(",")].join("|");
+		if (state.lightVersion === version) {
+			return;
+		}
+		state.lightVersion = version;
 		const palette = PALETTES[p.theme] ?? [];
-		env.backdrop.offer({
+		state.light = {
 			v: 2,
 			kind: palette.length > 0 ? Light.KINDS[p.theme] : 0,
 			art: p.theme === "stars",
@@ -1361,7 +1574,51 @@ function newSignal(env) {
 			busy: busy,
 			still: still,
 			area: p.fullPage ? null : area,
-		});
+		};
+	}
+
+	// The preview paints its own light, so Minimal Pond must leave it alone: it is told while the
+	// preview shows, and the preview stands between the two strips Pond looks for.
+	function handOver() {
+		if (!env.backdrop) {
+			return;
+		}
+		const t0 = now();
+		const say = (on) => {
+			env.backdrop.offer({ v: 2, kind: 0, palette: [], strength: 0, mist: 0, ink: "#000000", busy: false, still: true, preview: on });
+			state.lightVersion = ""; // the next screen drawn describes its light again
+		};
+		const framed = state.previewFramed === true && t0 - state.lastPreview < ON_SCREEN_MS;
+		if (framed && !state.previewTold) {
+			state.previewTold = true;
+			state.light = null;
+			say(true);
+		} else if (!framed && state.previewTold) {
+			state.previewTold = false;
+			// A screen drawn since then has already described its own light.
+			if (t0 - state.lastHome > ON_SCREEN_MS && t0 - state.lastDraft > ON_SCREEN_MS) {
+				say(false);
+			}
+		}
+		if (state.light && t0 - (state.refusedAt ?? 0) >= 1000) {
+			if (env.backdrop.offer(state.light) === false) {
+				state.refusedAt = t0;
+			} else {
+				state.light = null;
+			}
+		}
+	}
+
+	// What a render must not do itself. Called on every turn of the planner.
+	function housekeep() {
+		if (state.disposed) {
+			return;
+		}
+		handOver();
+		if (osClock() - (state.keptAt ?? 0) >= 2) {
+			state.keptAt = osClock();
+			dropSpare();
+		}
 	}
 
 	// The themes made of blobs that rise, sink and merge.
@@ -1458,19 +1715,10 @@ function newSignal(env) {
 		return w > 1 ? 1 : w;
 	}
 
-	// Depth: the field melts away toward the block's edges, so it reads as far behind the cards.
-	function depthFade(u, v) {
-		if (!state.depth) {
-			return 1;
-		}
-		const fu = clamp(Math.min(u, 1 - u) / 0.18, 0, 1);
-		const fv = clamp(Math.min(v, 1 - v) / 0.24, 0, 1);
-		return fu * fu * (3 - 2 * fu) * fv * fv * (3 - 2 * fv);
-	}
-
-	// `edge` is separable: a curve of u times a curve of v (depthFade is fu(u) * fv(v) too), so
-	// two 256-entry tables answer it with one multiply per call instead of four trig calls and a
-	// pow pair. They only depend on Depth.
+	// Depth: the field melts away toward the block's edges, so it reads as far behind the cards (here, and
+	// in `fades` for what is plotted dot by dot).
+	// `edge` is separable: a curve of u times a curve of v, so two 256-entry tables answer it with one
+	// multiply per call instead of four trig calls and a pow pair. They only depend on Depth.
 	const EDGE_N = 256;
 
 	function edgeTables() {
@@ -1504,6 +1752,97 @@ function newSignal(env) {
 		return t.eu[iu] * t.ev[iv];
 	}
 
+	// ── Tables ──────────────────────────────────────────────────────────────────────────────
+	// The clouds and the edge are products of a curve of u and a curve of v, so over a grid they cost one
+	// row and one column of numbers a frame instead of four gaussians a pixel.
+
+	// Work arrays, kept between frames.
+	const work = {};
+	function scratch(name, n) {
+		if (!work[name] || work[name].length !== n) {
+			work[name] = new Float64Array(n);
+		}
+		return work[name];
+	}
+
+	// The points first, first + step, ... of a side `size` long, as shares of it, with their edge.
+	const axes = {};
+	function axis(size, first, step) {
+		const name = [size, first, step, state.depth].join(":");
+		if (!axes[name]) {
+			const t = edgeTables();
+			const n = Math.floor((size - first) / step) + 1;
+			const out = { n: n, at: new Float64Array(n), eu: new Float64Array(n), ev: new Float64Array(n) };
+			for (let i = 0; i < n; i++) {
+				const u = (first + i * step) / size;
+				const cell = clamp((u * EDGE_N) | 0, 0, EDGE_N - 1);
+				out.at[i] = u;
+				out.eu[i] = t.eu[cell];
+				out.ev[i] = t.ev[cell];
+			}
+			axes[name] = out;
+		}
+		return axes[name];
+	}
+
+	// The clouds over a grid, with expNeg's own table: expNeg((dx² + dy²) * 8) is
+	// EXP[floor((dx² + dy²) * 256)]. Each side keeps its share of that number, so a pixel adds the
+	// column's share to the row's and looks it up: what cloud() gives, without calling it per pixel.
+	function cloudGrid(centers, across, down) {
+		const aspect = state.bgAspect;
+		const gx = [];
+		const gy = [];
+		for (let c = 0; c < centers.length; c++) {
+			const col = scratch("gx" + c, across.n);
+			const row = scratch("gy" + c, down.n);
+			for (let x = 0; x < across.n; x++) {
+				const dx = (across.at[x] - centers[c].x) * aspect;
+				col[x] = dx * dx * 256;
+			}
+			for (let y = 0; y < down.n; y++) {
+				const dy = down.at[y] - centers[c].y;
+				row[y] = dy * dy * 256;
+			}
+			gx.push(col);
+			gy.push(row);
+		}
+		return { gx: gx, gy: gy };
+	}
+
+	// depthFade for every column and row of a surface.
+	function fades(w, h) {
+		const f = state.fades;
+		if (f && f.w === w && f.h === h) {
+			return f;
+		}
+		const curve = (n, soft) => {
+			const out = new Float64Array(n);
+			for (let i = 0; i < n; i++) {
+				const t = (i + 0.5) / n;
+				const q = clamp(Math.min(t, 1 - t) / soft, 0, 1);
+				out[i] = q * q * (3 - 2 * q);
+			}
+			return out;
+		};
+		state.fades = { w: w, h: h, u: curve(w, 0.18), v: curve(h, 0.24) };
+		return state.fades;
+	}
+
+	// A surface of one ink: its colour is written once and each frame moves only the alpha.
+	function inked(s, r, g, b) {
+		const ink = r + "," + g + "," + b;
+		if (s.ink !== ink) {
+			s.ink = ink;
+			const buf = s.buf;
+			for (let at = 0; at < buf.length; at += 4) {
+				buf[at] = r;
+				buf[at + 1] = g;
+				buf[at + 2] = b;
+			}
+		}
+		return s.buf;
+	}
+
 	function aurora(key, time, strength, r, g, b) {
 		const AUR_W = Math.floor(state.bgW / 4);
 		const AUR_H = Math.floor(state.bgH / 4);
@@ -1513,13 +1852,32 @@ function newSignal(env) {
 		}
 		const maxA = (theme.IsDark() ? 70 : 52) * strength;
 		const centers = cloudCenters(time);
-		const buf = s.buf;
-		for (let y = 0; y <= AUR_H - 1; y++) {
-			const v = (y + 0.5) / AUR_H;
-			for (let x = 0; x <= AUR_W - 1; x++) {
-				const u = (x + 0.5) / AUR_W;
-				const a = clamp(cloud(centers, u, v) * edge(u, v) * maxA, 0, 255);
-				writeu32(buf, (y * AUR_W + x) * 4, r + g * 256 + b * 65536 + Math.floor(a) * 16777216);
+		const across = axis(AUR_W, 0.5, 1);
+		const down = axis(AUR_H, 0.5, 1);
+		const { gx, gy } = cloudGrid(centers, across, down);
+		const [g0, g1, g2, g3] = gx;
+		const c0 = centers[0].k;
+		const c1 = centers[1].k;
+		const c2 = centers[2].k;
+		const c3 = centers[3].k;
+		const buf = inked(s, r, g, b);
+		let at = 3;
+		for (let y = 0; y < AUR_H; y++) {
+			const y0 = gy[0][y];
+			const y1 = gy[1][y];
+			const y2 = gy[2][y];
+			const y3 = gy[3][y];
+			for (let x = 0; x < AUR_W; x++, at += 4) {
+				let i = (g0[x] + y0) | 0;
+				let w = (i < EXP_N ? EXP[i] : 0) * c0;
+				i = (g1[x] + y1) | 0;
+				w += (i < EXP_N ? EXP[i] : 0) * c1;
+				i = (g2[x] + y2) | 0;
+				w += (i < EXP_N ? EXP[i] : 0) * c2;
+				i = (g3[x] + y3) | 0;
+				w += (i < EXP_N ? EXP[i] : 0) * c3;
+				const a = (w > 1 ? 1 : w) * (across.eu[x] * down.ev[y]) * maxA;
+				buf[at] = a > 255 ? 255 : a | 0;
 			}
 		}
 		images.UpdateRgba(s.id, buf, AUR_W, AUR_H);
@@ -1532,6 +1890,21 @@ function newSignal(env) {
 		const fu = clamp(Math.min(u, 1 - u) / 0.16, 0, 1);
 		const fv = clamp(Math.min(v, 1 - v) / 0.22, 0, 1);
 		return fu * fu * (3 - 2 * fu) * fv * fv * (3 - 2 * fv);
+	}
+
+	function washTables(w, h) {
+		if (!state.washTab || state.washTab.w !== w || state.washTab.h !== h) {
+			const fu = new Float64Array(w);
+			const fv = new Float64Array(h);
+			for (let x = 0; x < w; x++) {
+				fu[x] = washFade((x + 0.5) / w, 0.5);
+			}
+			for (let y = 0; y < h; y++) {
+				fv[y] = washFade(0.5, (y + 0.5) / h);
+			}
+			state.washTab = { w: w, h: h, fu: fu, fv: fv };
+		}
+		return state.washTab;
 	}
 
 	// Aurora's colour: three drifting washes under the field, at low alpha so the ink on top
@@ -1559,28 +1932,12 @@ function newSignal(env) {
 		// The three gaussians factor into a column part and a row part, and so does the edge fade:
 		// 3 * (96 + 64) Math.exp calls a tick instead of 6144 pixels x 3 table lookups.
 		const NA = AURORA.length;
-		if (!state.washTab) {
-			const fu = new Float64Array(WASH_W);
-			const fv = new Float64Array(WASH_H);
-			for (let x = 0; x < WASH_W; x++) {
-				const u = (x + 0.5) / WASH_W;
-				const q = clamp(Math.min(u, 1 - u) / 0.16, 0, 1);
-				fu[x] = q * q * (3 - 2 * q);
-			}
-			for (let y = 0; y < WASH_H; y++) {
-				const v = (y + 0.5) / WASH_H;
-				const q = clamp(Math.min(v, 1 - v) / 0.22, 0, 1);
-				fv[y] = q * q * (3 - 2 * q);
-			}
-			state.washTab = { fu: fu, fv: fv };
-		}
-		const fu = state.washTab.fu;
-		const fv = state.washTab.fv;
+		const { fu, fv } = washTables(WASH_W, WASH_H);
 		const gxs = [];
 		const gys = [];
 		for (let i = 0; i < NA; i++) {
-			const gxi = new Float64Array(WASH_W);
-			const gyi = new Float64Array(WASH_H);
+			const gxi = scratch("wx" + i, WASH_W);
+			const gyi = scratch("wy" + i, WASH_H);
 			for (let x = 0; x < WASH_W; x++) {
 				const dx = ((x + 0.5) / WASH_W - cx[i]) * 1.35;
 				gxi[x] = Math.exp(-dx * dx * 4);
@@ -1689,6 +2046,8 @@ function newSignal(env) {
 			run[i] = blood ? 1 - Math.abs(t) : 0;
 			way[i] = Math.cos(time * b.rate + b.phase) > 0 ? -1 : 1;
 		}
+		// The wash and the lava share their size, and so their soft edge.
+		const { fu, fv } = washTables(LAVA_W, LAVA_H);
 		for (let y = 0; y <= LAVA_H - 1; y++) {
 			const v = (y + 0.5) / LAVA_H;
 			for (let x = 0; x <= LAVA_W - 1; x++) {
@@ -1718,13 +2077,13 @@ function newSignal(env) {
 					f += k;
 				}
 				if (blood) {
-					writeu32(buf, (y * LAVA_W + x) * 4, wet(r / f, g / f, b / f, f, sx, sy, maxA * washFade(u, v)));
+					writeu32(buf, (y * LAVA_W + x) * 4, wet(r / f, g / f, b / f, f, sx, sy, maxA * fu[x] * fv[y]));
 					continue;
 				}
 				const solid = clamp((f - 0.75) / 0.35, 0, 1);
 				const body = solid * solid * (3 - 2 * solid);
 				const glow = Math.min(f, 1) * 0.28;
-				const alpha = clamp((body * 0.85 + glow) * maxA * washFade(u, v), 0, 255);
+				const alpha = clamp((body * 0.85 + glow) * maxA * fu[x] * fv[y], 0, 255);
 				if (alpha < 1) {
 					writeu32(buf, (y * LAVA_W + x) * 4, 0);
 				} else {
@@ -1748,16 +2107,16 @@ function newSignal(env) {
 		if (!s) {
 			return null;
 		}
-		if (!state.stars) {
+		if (!state.sky) {
 			const rnd = seeded(1138);
 			const list = [];
 			for (let i = 0; i < STAR_COUNT; i++) {
 				const near = rnd();
 				list.push({ x: rnd(), y: rnd(), pace: 0.6 + 0.9 * near, lit: 0.2 + 0.8 * near * near, beat: 0.5 + rnd(), at: rnd() * 6, rgb: STARS[i % 3 === 0 ? 1 : 0] });
 			}
-			state.stars = { list: list, time: 40, speed: 1, last: osClock() };
+			state.sky = { list: list, time: 40, speed: 1, last: osClock() };
 		}
-		const j = state.stars;
+		const j = state.sky;
 		const clock = osClock();
 		const dt = clamp(clock - j.last, 0, 0.1);
 		j.last = clock;
@@ -1781,14 +2140,15 @@ function newSignal(env) {
 	// in and out and drifts so slowly that no step shows.
 	const SHIP_W = 170;
 	function ship(still) {
+		const Art = require("./art"); // 120 KB of text: read only for this theme
 		if (!state.ship) {
 			state.ship = images.Load(Art.SHIP, { maxSize: 512 });
 		}
-		if (!state.ship || !state.stars) {
+		if (!state.ship || !state.sky) {
 			return null;
 		}
 		const S = Light.SCENE;
-		const turn = still ? S.rest : state.stars.time;
+		const turn = still ? S.rest : state.sky.time;
 		const s = fmod((turn - S.from) / S.span + 8, 1) * S.seconds;
 		const seen = clamp((s - S.in) / 3, 0, 1) * clamp((S.out + 3 - s) / 3, 0, 1);
 		if (seen <= 0) {
@@ -1800,6 +2160,55 @@ function newSignal(env) {
 		]);
 	}
 
+	// Where the lines are never changes, only how far along each the glint has got. So all that depends on
+	// the place is worked out once per size: the pixel, how late the glint gets there and how bright it can be.
+	function jumpSteps(j, W, H) {
+		const name = H + ":" + state.depth;
+		if (j.steps[name]) {
+			return j.steps[name];
+		}
+		const size = 420; // points of the block, so the lines keep their pace in a short strip
+		const reach = Math.hypot(W, H) / 2;
+		const soft = state.depth ? fades(W, H) : null;
+		j.steps[name] = j.lines.map((l) => {
+			const at = [];
+			const late = [];
+			const gain = [];
+			for (let d = 0.08 * size; d < reach; d += 0.8) {
+				const x = W / 2 + l.dx * d;
+				const y = H / 2 + l.dy * d;
+				if (x < 0 || y < 0 || x >= W || y >= H) {
+					break;
+				}
+				const r = d / size;
+				const px = Math.floor(x);
+				const py = Math.floor(y);
+				const lit = l.lit * clamp((r - 0.08) / 0.3, 0, 1) * washFade(x / W, y / H) * (soft ? soft.u[px] * soft.v[py] : 1);
+				if (lit * JUMP_MOST >= 1) {
+					at.push((py * W + px) * 4);
+					late.push((Math.log(r / 0.07) / 2.96) * l.pull);
+					gain.push(lit);
+				}
+			}
+			return { at: at, late: late, gain: gain };
+		});
+		return j.steps[name];
+	}
+
+	// The glint by how far behind its head a point is, 0..1.
+	const GLINT_N = 4096;
+	function glintTable() {
+		if (!state.glint) {
+			state.glint = new Float64Array(GLINT_N);
+			for (let i = 0; i < GLINT_N; i++) {
+				const behind = (i + 0.5) / GLINT_N;
+				state.glint[i] = 0.1 + 0.9 * clamp(behind / 0.05, 0, 1) * Math.exp(-behind * 4.2);
+			}
+		}
+		return state.glint;
+	}
+
+	const JUMP_MOST = 420; // the strongest alpha there is: 210 at an intensity of 200 %
 	const JUMP_LINES = 130;
 	function jump(key, strength, still, tall, busy) {
 		const W = 560;
@@ -1815,7 +2224,7 @@ function newSignal(env) {
 				const angle = ((i + 0.2 + 0.6 * rnd()) / JUMP_LINES) * Math.PI * 2;
 				lines.push({ dx: Math.cos(angle), dy: Math.sin(angle), at: rnd(), rate: 0.13 + 0.07 * rnd(), pull: 0.8 + 0.5 * rnd(), lit: 0.35 + 0.65 * rnd(), rgb: JUMP[i % 3] });
 			}
-			state.jump = { lines: lines, time: 40, speed: 1, last: osClock() };
+			state.jump = { lines: lines, steps: {}, time: 40, speed: 1, last: osClock() };
 		}
 		const j = state.jump;
 		const clock = osClock();
@@ -1826,23 +2235,21 @@ function newSignal(env) {
 		const buf = s.buf;
 		buf.fill(0);
 		const maxA = (theme.IsDark() ? 210 : 130) * strength;
-		// Measured in points of the block, so the lines keep their pace in a short strip.
-		const size = 420;
-		const reach = Math.hypot(W, H) / 2;
-		for (const l of j.lines) {
-			const base = Math.floor(l.rgb[0]) + Math.floor(l.rgb[1]) * 256 + Math.floor(l.rgb[2]) * 65536;
-			for (let d = 0.08 * size; d < reach; d += 0.8) {
-				const x = W / 2 + l.dx * d;
-				const y = H / 2 + l.dy * d;
-				if (x < 0 || y < 0 || x >= W || y >= H) {
-					break;
-				}
-				const r = d / size;
-				const behind = fmod(l.at + j.time * l.rate - (Math.log(r / 0.07) / 2.96) * l.pull, 1);
-				const glint = clamp(behind / 0.05, 0, 1) * Math.exp(-behind * 4.2);
-				const a = (0.1 + 0.9 * glint) * l.lit * clamp((r - 0.08) / 0.3, 0, 1) * maxA * washFade(x / W, y / H);
-				if (a >= 1) {
-					plot(buf, W, H, base, Math.floor(x), Math.floor(y), a);
+		const steps = jumpSteps(j, W, H);
+		const glint = glintTable();
+		for (let i = 0; i < j.lines.length; i++) {
+			const l = j.lines[i];
+			const { at, late, gain } = steps[i];
+			const head = l.at + j.time * l.rate;
+			for (let k = 0; k < at.length; k++) {
+				const turn = head - late[k];
+				const a = glint[((turn - Math.floor(turn)) * GLINT_N) | 0] * gain[k] * maxA;
+				const p = at[k];
+				if (a >= 1 && a > buf[p + 3]) {
+					buf[p] = l.rgb[0];
+					buf[p + 1] = l.rgb[1];
+					buf[p + 2] = l.rgb[2];
+					buf[p + 3] = a > 255 ? 255 : a | 0;
 				}
 			}
 		}
@@ -1978,7 +2385,7 @@ function newSignal(env) {
 		const k8 = 8 * state.bgAspect * state.bgAspect;
 		const gx = [];
 		for (let c = 0; c < NC; c++) {
-			const row = new Float64Array(CT_W);
+			const row = scratch("ct" + c, CT_W);
 			const cxc = centers[c].x;
 			for (let x = 0; x < CT_W; x++) {
 				const dx = cols.u[x] - cxc;
@@ -1986,7 +2393,7 @@ function newSignal(env) {
 			}
 			gx.push(row);
 		}
-		const ey = new Float64Array(NC);
+		const ey = scratch("cy", NC);
 		const g0 = gx[0];
 		const g1 = gx[1];
 		const g2 = gx[2];
@@ -2057,20 +2464,29 @@ function newSignal(env) {
 
 	// Writes ink at (x, y), keeping the stronger of the old and new alpha.
 	function plot(buf, w, h, base, x, y, a) {
-		if (state.depth) {
-			a *= depthFade((x + 0.5) / w, (y + 0.5) / h);
+		if (!(a >= 1) || x < 0 || x >= w || y < 0 || y >= h) {
+			return;
 		}
-		if (x >= 0 && x < w && y >= 0 && y < h && a >= 1) {
-			const at = (y * w + x) * 4;
-			const old = buf[at + 3];
-			if (a > old) {
-				writeu32(buf, at, base + Math.floor(Math.min(255, a)) * 16777216);
+		if (state.depth) {
+			const f = fades(w, h);
+			a *= f.u[x] * f.v[y];
+			if (a < 1) {
+				return;
 			}
+		}
+		const at = (y * w + x) * 4;
+		if (a > buf[at + 3]) {
+			writeu32(buf, at, base + Math.floor(Math.min(255, a)) * 16777216);
 		}
 	}
 
 	// Halftone: a print dot screen whose dots swell where the clouds pass.
 	const HT_STEP = 8;
+	// From the middle of a dot to the middle of each pixel up to 3 away.
+	const HT_FAR = new Float64Array(49);
+	for (let i = 0; i < 49; i++) {
+		HT_FAR[i] = Math.hypot((i % 7) - 2.5, Math.floor(i / 7) - 2.5);
+	}
 	function halftone(key, time, strength, r, g, b) {
 		const HT_W = state.bgW;
 		const HT_H = state.bgH;
@@ -2080,26 +2496,60 @@ function newSignal(env) {
 		}
 		const buf = s.buf;
 		buf.fill(0);
-		const centers = cloudCenters(time);
 		const maxA = (theme.IsDark() ? 80 : 70) * strength;
-		const base = r + g * 256 + b * 65536;
-		for (let cy = HT_STEP / 2; cy <= HT_H; cy += HT_STEP) {
-			const v = cy / HT_H;
-			for (let cx = HT_STEP / 2; cx <= HT_W; cx += HT_STEP) {
-				const u = cx / HT_W;
-				const e = edge(u, v);
-				const rad = (0.3 + cloud(centers, u, v) * 2.6) * e;
-				if (rad > 0.3) {
-					const x0 = Math.floor(cx - rad);
-					const x1 = Math.ceil(cx + rad);
-					const y0 = Math.floor(cy - rad);
-					const y1 = Math.ceil(cy + rad);
-					for (let y = y0; y <= y1; y++) {
-						for (let x = x0; x <= x1; x++) {
-							const dx = x + 0.5 - cx;
-							const dy = y + 0.5 - cy;
-							const cover = clamp(rad - Math.sqrt(dx * dx + dy * dy) + 0.5, 0, 1);
-							plot(buf, HT_W, HT_H, base, x, y, cover * maxA);
+		const centers = cloudCenters(time);
+		const across = axis(HT_W, HT_STEP / 2, HT_STEP);
+		const down = axis(HT_H, HT_STEP / 2, HT_STEP);
+		const { gx, gy } = cloudGrid(centers, across, down);
+		const [g0, g1, g2, g3] = gx;
+		const c0 = centers[0].k;
+		const c1 = centers[1].k;
+		const c2 = centers[2].k;
+		const c3 = centers[3].k;
+		const soft = state.depth ? fades(HT_W, HT_H) : null;
+		for (let j = 0; j < down.n; j++) {
+			const cy = HT_STEP / 2 + j * HT_STEP;
+			const y0 = gy[0][j];
+			const y1 = gy[1][j];
+			const y2 = gy[2][j];
+			const y3 = gy[3][j];
+			for (let i = 0; i < across.n; i++) {
+				let n = (g0[i] + y0) | 0;
+				let w = (n < EXP_N ? EXP[n] : 0) * c0;
+				n = (g1[i] + y1) | 0;
+				w += (n < EXP_N ? EXP[n] : 0) * c1;
+				n = (g2[i] + y2) | 0;
+				w += (n < EXP_N ? EXP[n] : 0) * c2;
+				n = (g3[i] + y3) | 0;
+				w += (n < EXP_N ? EXP[n] : 0) * c3;
+				const rad = (0.3 + (w > 1 ? 1 : w) * 2.6) * (across.eu[i] * down.ev[j]);
+				if (rad <= 0.3) {
+					continue;
+				}
+				// The centre is a whole number and the radius never reaches 3, so the distances are always
+				// the same few. Dots never touch: each pixel is written once.
+				const cx = HT_STEP / 2 + i * HT_STEP;
+				const far = Math.ceil(rad);
+				for (let oy = -far; oy <= far; oy++) {
+					const y = cy + oy;
+					if (y < 0 || y >= HT_H) {
+						continue;
+					}
+					const fy = soft ? soft.v[y] : 1;
+					for (let ox = -far; ox <= far; ox++) {
+						const x = cx + ox;
+						const cover = rad + 0.5 - HT_FAR[(oy + 3) * 7 + ox + 3];
+						if (cover <= 0 || x < 0 || x >= HT_W) {
+							continue;
+						}
+						const a = (cover > 1 ? 1 : cover) * maxA;
+						const faded = soft ? a * (soft.u[x] * fy) : a;
+						if (faded >= 1) {
+							const at = (y * HT_W + x) * 4;
+							buf[at] = r;
+							buf[at + 1] = g;
+							buf[at + 2] = b;
+							buf[at + 3] = faded > 255 ? 255 : faded | 0;
 						}
 					}
 				}
@@ -2123,18 +2573,41 @@ function newSignal(env) {
 		}
 		const buf = s.buf;
 		buf.fill(0);
+		const alpha = Math.floor(clamp((theme.IsDark() ? 60 : 50) * strength, 0, 255));
 		const centers = cloudCenters(time);
-		const px = r + g * 256 + b * 65536 + Math.floor(clamp((theme.IsDark() ? 60 : 50) * strength, 0, 255)) * 16777216;
-		for (let cy = 0; cy <= DT_ROWS - 1; cy++) {
-			const v = (cy + 0.5) / DT_ROWS;
-			for (let cx = 0; cx <= DT_COLS - 1; cx++) {
-				const u = (cx + 0.5) / DT_COLS;
-				const value = cloud(centers, u, v) * edge(u, v) * 0.9;
-				if (value > (BAYER[(cy % 4) * 4 + (cx % 4)] + 0.5) / 16) {
-					for (let y = cy * DT_CELL; y <= cy * DT_CELL + DT_CELL - 1; y++) {
-						for (let x = cx * DT_CELL; x <= cx * DT_CELL + DT_CELL - 1; x++) {
-							writeu32(buf, (y * w + x) * 4, px);
-						}
+		const across = axis(DT_COLS, 0.5, 1);
+		const down = axis(DT_ROWS, 0.5, 1);
+		const { gx, gy } = cloudGrid(centers, across, down);
+		const [g0, g1, g2, g3] = gx;
+		const c0 = centers[0].k;
+		const c1 = centers[1].k;
+		const c2 = centers[2].k;
+		const c3 = centers[3].k;
+		for (let cy = 0; cy < DT_ROWS; cy++) {
+			const y0 = gy[0][cy];
+			const y1 = gy[1][cy];
+			const y2 = gy[2][cy];
+			const y3 = gy[3][cy];
+			const bayer = (cy % 4) * 4;
+			for (let cx = 0; cx < DT_COLS; cx++) {
+				let n = (g0[cx] + y0) | 0;
+				let lift = (n < EXP_N ? EXP[n] : 0) * c0;
+				n = (g1[cx] + y1) | 0;
+				lift += (n < EXP_N ? EXP[n] : 0) * c1;
+				n = (g2[cx] + y2) | 0;
+				lift += (n < EXP_N ? EXP[n] : 0) * c2;
+				n = (g3[cx] + y3) | 0;
+				lift += (n < EXP_N ? EXP[n] : 0) * c3;
+				if ((lift > 1 ? 1 : lift) * (across.eu[cx] * down.ev[cy]) * 0.9 <= (BAYER[bayer + (cx % 4)] + 0.5) / 16) {
+					continue;
+				}
+				for (let y = 0; y < DT_CELL; y++) {
+					let at = ((cy * DT_CELL + y) * w + cx * DT_CELL) * 4;
+					for (let x = 0; x < DT_CELL; x++, at += 4) {
+						buf[at] = r;
+						buf[at + 1] = g;
+						buf[at + 2] = b;
+						buf[at + 3] = alpha;
 					}
 				}
 			}
@@ -2143,6 +2616,7 @@ function newSignal(env) {
 		return s.id;
 	}
 
+	const RP_FINE = 32;
 	// Ripple: wavefronts from three drifting sources that cross and interfere, like rain on ink.
 	function ripple(key, time, strength, r, g, b) {
 		// Each source draws its own thin rings that fade with distance; where they overlap the
@@ -2153,35 +2627,61 @@ function newSignal(env) {
 		if (!s) {
 			return null;
 		}
-		const buf = s.buf;
+		const buf = inked(s, r, g, b);
 		const centers = cloudCenters(time * 0.6);
 		const maxA = (theme.IsDark() ? 110 : 90) * strength;
-		const base = r + g * 256 + b * 65536;
 		const phase = time * 2.4;
 		const k = (Math.PI * 2) / 13; // one ring every 13 canvas pixels
 		const reach = RP_H * 0.55;
+		// How strong a ring is depends only on the distance to its source: a table of it per source, 16
+		// steps a pixel, whose sines come from turning the one before.
+		const steps = Math.floor(reach * RP_FINE) + 2;
+		const cosStep = Math.cos(k / RP_FINE);
+		const sinStep = Math.sin(k / RP_FINE);
 		const src = [];
-		for (let i = 1; i <= 3; i++) {
-			src.push({ x: centers[i - 1].x * RP_W, y: centers[i - 1].y * RP_H, p: phase + i * 2.1 });
+		for (let i = 0; i < 3; i++) {
+			const rings = scratch("ring" + i, steps);
+			const p = phase + (i + 1) * 2.1;
+			let sn = Math.sin(-p);
+			let cs = Math.cos(p);
+			for (let j = 0; j < steps; j++) {
+				const fade = Math.max(1 - j / RP_FINE / reach, 0);
+				rings[j] = clamp((sn - 0.82) / 0.18, 0, 1) * fade * fade;
+				const next = sn * cosStep + cs * sinStep;
+				cs = cs * cosStep - sn * sinStep;
+				sn = next;
+			}
+			src.push({ x: centers[i].x * RP_W, y: centers[i].y * RP_H, rings: rings });
 		}
-		for (let y = 0; y <= RP_H - 1; y++) {
-			const v = (y + 0.5) / RP_H;
-			for (let x = 0; x <= RP_W - 1; x++) {
-				const u = (x + 0.5) / RP_W;
-				let best = 0;
-				for (let i = 0; i < 3; i++) {
-					const c = src[i];
+		const across = axis(RP_W, 0.5, 1);
+		const down = axis(RP_H, 0.5, 1);
+		const best = scratch("best", RP_W);
+		let at = 3;
+		for (let y = 0; y < RP_H; y++) {
+			best.fill(0);
+			for (let i = 0; i < 3; i++) {
+				const c = src[i];
+				const dy = y - c.y;
+				const span = reach * reach - dy * dy;
+				if (span <= 0) {
+					continue;
+				}
+				const half = Math.sqrt(span);
+				const rings = c.rings;
+				const to = Math.min(RP_W - 1, Math.floor(c.x + half));
+				for (let x = Math.max(0, Math.ceil(c.x - half)); x <= to; x++) {
 					const dx = x - c.x;
-					const dy = y - c.y;
-					const d = Math.sqrt(dx * dx + dy * dy);
-					if (d < reach) {
-						const ring = clamp((Math.sin(d * k - c.p) - 0.82) / 0.18, 0, 1);
-						const fade = 1 - d / reach;
-						best = Math.max(best, ring * fade * fade);
+					const d = Math.sqrt(dx * dx + dy * dy) * RP_FINE;
+					const j = d | 0;
+					const ring = rings[j] + (rings[j + 1] - rings[j]) * (d - j);
+					if (ring > best[x]) {
+						best[x] = ring;
 					}
 				}
-				const a = best * edge(u, v) * maxA;
-				writeu32(buf, (y * RP_W + x) * 4, base + Math.floor(a) * 16777216);
+			}
+			const e = down.ev[y] * maxA;
+			for (let x = 0; x < RP_W; x++, at += 4) {
+				buf[at] = (best[x] * across.eu[x] * e) | 0;
 			}
 		}
 		images.UpdateRgba(s.id, buf, RP_W, RP_H);
@@ -2198,8 +2698,8 @@ function newSignal(env) {
 		if (!s) {
 			return null;
 		}
-		state.stars = state.stars || {};
-		let st = state.stars[key];
+		state.constellation = state.constellation || {};
+		let st = state.constellation[key];
 		if (st && st.n !== CN_N) {
 			st = undefined;
 		}
@@ -2217,7 +2717,7 @@ function newSignal(env) {
 				st.vx[i] = Math.cos(ang) * 6;
 				st.vy[i] = Math.sin(ang) * 3.5;
 			}
-			state.stars[key] = st;
+			state.constellation[key] = st;
 		}
 		const clock = osClock();
 		const dt = still ? 0 : clamp(clock - st.last, 0, 0.1) * (state.busyNow ? 2 : 1);
@@ -2375,17 +2875,42 @@ function newSignal(env) {
 		}
 		const buf = s.buf;
 		buf.fill(0);
-		const centers = cloudCenters(time);
 		const maxA = (theme.IsDark() ? 110 : 95) * strength;
-		const base = r + g * 256 + b * 65536;
 		const band = (fmod(time * 0.18, 1.3) - 0.15) * H;
+		const centers = cloudCenters(time);
+		const across = axis(W, 0.5, 1);
+		const down = axis(H, 0.5, 1);
+		const { gx, gy } = cloudGrid(centers, across, down);
+		const [g0, g1, g2, g3] = gx;
+		const c0 = centers[0].k;
+		const c1 = centers[1].k;
+		const c2 = centers[2].k;
+		const c3 = centers[3].k;
+		const soft = state.depth ? fades(W, H) : null;
 		for (let y = 0; y <= H - 1; y += 3) {
-			const v = (y + 0.5) / H;
-			const glow = Math.exp(-Math.pow((y - band) / (H * 0.09), 2));
-			for (let x = 0; x <= W - 1; x++) {
-				const u = (x + 0.5) / W;
-				const a = (0.18 + 0.4 * cloud(centers, u, v) + 0.8 * glow) * edge(u, v) * maxA;
-				plot(buf, W, H, base, x, y, a);
+			const y0 = gy[0][y];
+			const y1 = gy[1][y];
+			const y2 = gy[2][y];
+			const y3 = gy[3][y];
+			const glow = 0.8 * Math.exp(-Math.pow((y - band) / (H * 0.09), 2));
+			let at = y * W * 4;
+			for (let x = 0; x < W; x++, at += 4) {
+				let n = (g0[x] + y0) | 0;
+				let w = (n < EXP_N ? EXP[n] : 0) * c0;
+				n = (g1[x] + y1) | 0;
+				w += (n < EXP_N ? EXP[n] : 0) * c1;
+				n = (g2[x] + y2) | 0;
+				w += (n < EXP_N ? EXP[n] : 0) * c2;
+				n = (g3[x] + y3) | 0;
+				w += (n < EXP_N ? EXP[n] : 0) * c3;
+				const a = (0.18 + 0.4 * (w > 1 ? 1 : w) + glow) * (across.eu[x] * down.ev[y]) * maxA;
+				const faded = soft ? a * (soft.u[x] * soft.v[y]) : a;
+				if (faded >= 1) {
+					buf[at] = r;
+					buf[at + 1] = g;
+					buf[at + 2] = b;
+					buf[at + 3] = faded > 255 ? 255 : faded | 0;
+				}
 			}
 		}
 		images.UpdateRgba(s.id, buf, W, H);
@@ -2469,10 +2994,12 @@ function newSignal(env) {
 		// Fade what is there: alpha drops by about two thirds a second.
 		const keep = Math.exp(-dt * 1.1);
 		if (dt > 0) {
-			for (let at = 0; at <= W * H * 4 - 4; at += 4) {
-				if (buf[at] !== 0 || buf[at + 1] !== 0 || buf[at + 2] !== 0 || buf[at + 3] !== 0) {
-					const a = Math.floor(buf[at + 3] * keep);
-					writeu32(buf, at, a > 0 ? base + a * 16777216 : 0);
+			// A pixel without alpha has no colour either, so its alpha says whether there is a trail.
+			for (let at = 3; at < W * H * 4; at += 4) {
+				const old = buf[at];
+				if (old !== 0) {
+					const a = Math.floor(old * keep);
+					writeu32(buf, at - 3, a > 0 ? base + a * 16777216 : 0);
 				}
 			}
 		}
@@ -2804,7 +3331,7 @@ function newSignal(env) {
 		});
 	}
 
-	function renderWidgets(s, screen, p, nowMs, still) {
+	function renderWidgets(s, screen, p, nowMs, still, view, stamp) {
 		const [hour, minute] = localParts(nowMs, s.offset);
 		const kit = {
 			s: s,
@@ -2856,14 +3383,16 @@ function newSignal(env) {
 			const def = defs[i];
 			kit.key = screen + ":" + i + ":" + def.id;
 			kit.widget = def;
-			let node;
-			try {
-				node = def.render(kit);
-			} catch (e) {
-				console.log("[signal] widget " + def.id + ": " + String(e));
-				out.push(label("! " + def.id, { color: "text-weak" }));
-				continue;
-			}
+			const context = { s: s, now: nowMs, hour: hour, minute: minute, still: still };
+			const version = [stamp, needsVersion(def.needs, context), held("dial:" + kit.key)].join("|");
+			const node = memo(view, "sg-card:" + kit.key, version, () => {
+				try {
+					return def.render(kit);
+				} catch (e) {
+					console.log("[signal] widget " + def.id + ": " + String(e));
+					return label("! " + def.id, { color: "text-weak" });
+				}
+			});
 			if (node) {
 				out.push(node);
 			}
@@ -2929,12 +3458,37 @@ function newSignal(env) {
 		number: { size: 25, lineHeight: 28 },
 	};
 
-	function centerBlock(p, s, screen, sizes, still) {
-		const busy = s.busy > 0;
-		const centerNow = centerValue(p, s, screen);
-		if (centerNow.mode === "none") {
+	const CENTER_NEEDS = ["today", "cur", "streak", "days"];
+
+	function centerBlock(p, s, screen, sizes, still, view, stamp, nowMs) {
+		const choice = screen === "home" ? p.homeCenter : p.draftCenter;
+		if (choice === "none") {
 			return null;
 		}
+		if (choice === "limits") {
+			state.limitsWanted = nowMs;
+		}
+		const [hour, minute] = localParts(nowMs, s.offset);
+		const needs = choice === "limits" ? CENTER_NEEDS.concat("@limits") : choice === "clock" ? CENTER_NEEDS.concat("@minute") : CENTER_NEEDS;
+		const version = [stamp, needsVersion(needs, { s: s, now: nowMs, hour: hour, minute: minute, still: still })].join("|");
+		const busy = s.busy > 0;
+		return ui.col({ minW: sizes.minW, align: "center", justify: "center", gap: sizes.colGap }, [
+			memo(view, "sg-center:" + screen + ":" + sizes.dot, version, () => centerFacts(p, s, choice, sizes, nowMs)),
+			ui.row({ gap: sizes.statusGap, align: "center", pt: sizes.statusTop }, [
+				statusDot(p, busy, sizes.dot, true, still),
+				ui.text(busy ? t("signal.thinking", { count: s.busy }) : t("signal.quiet"), {
+					size: sizes.factSize,
+					mono: true,
+					color: busy ? "text-base" : "text-muted",
+					noWrap: true,
+				}),
+			]),
+		]);
+	}
+
+	// The part of the centre that holds still: label, number, facts and bars.
+	function centerFacts(p, s, choice, sizes, nowMs) {
+		const centerNow = centerValue(choice, s, nowMs);
 		const facts = [];
 		function fact(value, name) {
 			if (facts.length > 0 && p.separators) {
@@ -2970,47 +3524,96 @@ function newSignal(env) {
 		}
 		parts.push(ui.box({ h: sizes.spacer }));
 		parts.push(miniBars(s));
-		parts.push(
-			ui.row({ gap: sizes.statusGap, align: "center", pt: sizes.statusTop }, [
-				statusDot(p, busy, sizes.dot, true, still),
-				ui.text(busy ? t("signal.thinking", { count: s.busy }) : t("signal.quiet"), {
-					size: sizes.factSize,
-					mono: true,
-					color: busy ? "text-base" : "text-muted",
-					noWrap: true,
-				}),
-			]),
-		);
-		return ui.col({ minW: sizes.minW, align: "center", justify: "center", gap: sizes.colGap }, parts);
+		return ui.col({ align: "center", justify: "center", gap: sizes.colGap }, parts);
+	}
+
+	// One background that fails is taken out, not tried again on every frame. A change of settings gives
+	// it another chance.
+	function attempt(name, stamp, draw) {
+		if (state.broken[name] === stamp) {
+			return null;
+		}
+		try {
+			return draw();
+		} catch (e) {
+			state.broken[name] = stamp;
+			console.warn("signal: the background " + name + " stopped: " + String((e && e.message) || e));
+			return null;
+		}
 	}
 
 	// The moving part of a screen, drawn into its surfaces. Called when the block is built and, between
 	// builds, by paint() on every frame: the surfaces on screen change in place.
 	function paintScene(sc) {
-		const over = handedOver();
-		const aspect = (560 / (sc.tall ? 400 : 180)) * 0.77;
-		const wide = state.glass && !over;
-		return {
-			wash: wide ? ownLight(sc.p, sc.screen, sc.still, aspect, sc.tall, sc.busy) : null,
-			field: background(sc.screen, sc.kind, sc.p, sc.busy, sc.still, sc.tall, over),
-		};
-	}
-	function paint() {
-		const sc = state.scene;
-		if (sc && !state.disposed && now() - sc.at < 1500) {
-			paintScene(sc);
+		const over = sc.preview ? null : handedOver();
+		state.depth = sc.depth;
+		state.glass = sc.glass;
+		state.intensity = sc.intensity;
+		const last = sc.painted;
+		// Standing still, the same picture is not drawn twice.
+		const still = sc.still ? [sc.id, sc.stamp, over ? over.fade + over.card + over.key.join(",") : ""].join("|") : "";
+		if (still !== "" && last && last.still === still && last.keys.every((key) => held(key) !== "-")) {
+			return last;
 		}
+		const wash =
+			sc.glass && !over ? attempt("theme " + sc.p.theme, sc.stamp, () => ownLight(sc.p, sc.screen, sc.still, sc.aspect, sc.tall, sc.busy)) : null;
+		const field = attempt("field " + sc.kind, sc.stamp, () => background(sc.screen, sc.kind, sc.p, sc.busy, sc.still, sc.tall, over));
+		const drawn = [wash, field].filter((id) => id !== null);
+		sc.painted = {
+			id: sc.id,
+			still: still,
+			at: osClock(),
+			wash: wash,
+			field: field,
+			keys: still === "" ? [] : Object.keys(state.surf || {}).filter((key) => drawn.includes(state.surf[key].id)),
+			shows: shows(wash, field, over),
+		};
+		return sc.painted;
+	}
+	// What the block around the surfaces was built for.
+	function shows(wash, field, over) {
+		return [wash, field, over ? over.card : ""].join("|");
+	}
+	// The scenes on screen now. The settings may lie over Home, so the preview is not always the only one.
+	function scenesUp() {
+		const t0 = now();
+		return state.disposed ? [] : Object.values(state.scenes).filter((sc) => t0 - sc.at < ON_SCREEN_MS);
+	}
+	// True when a block has to be built again: it shows other surfaces, or other cards.
+	function paint() {
+		let stale = false;
+		for (const sc of scenesUp()) {
+			stale = paintScene(sc).shows !== sc.built || stale;
+		}
+		return stale;
+	}
+	// A render takes the picture the animation has just painted. It paints only what nobody has yet.
+	function sceneNow(sc, over) {
+		sc.id = [sc.screen, sc.kind, sc.p.theme, sc.tall].join("|");
+		const before = state.scenes[sc.screen];
+		const last = before ? before.painted : null;
+		sc.painted = last;
+		state.scenes[sc.screen] = sc;
+		const drawn = last && !sc.still && last.id === sc.id && last.still === "" && osClock() - last.at < 0.1 ? last : paintScene(sc);
+		sc.built = shows(drawn.wash, drawn.field, over);
+		return drawn;
+	}
+	function dress(p, over) {
+		state.over = over;
+		state.depth = p.depth === true;
+		state.glass = hasGlass(p) ? glass() : null;
+		state.intensity = clamp((tonumber(p.motionIntensity) ?? 100) / 100, 0, 2);
 	}
 
 	function hero(s, screen, p, view, nowMs) {
 		const still = p.respectReducedMotion === true && view != null && view.reducedMotion === true;
 		const busy = s.busy > 0;
-		const centerCol = centerBlock(p, s, screen, HERO_CENTER, still);
-
-		state.depth = p.depth === true;
-		state.glass = hasGlass(p) ? glass() : null;
-		state.intensity = clamp((tonumber(p.motionIntensity) ?? 100) / 100, 0, 2);
-		let ws = renderWidgets(s, screen, p, nowMs, still);
+		const over = handedOver();
+		dress(p, over);
+		const own = [prefsStamp(p), look()].join("|");
+		const stamp = [own, still, over ? over.card : ""].join("|");
+		const centerCol = centerBlock(p, s, screen, HERO_CENTER, still, view, stamp, nowMs);
+		let ws = renderWidgets(s, screen, p, nowMs, still, view, stamp);
 		// Flank only on New session: the Home block is ~686 px and two cards beside the number
 		// need ~808, so they wrapped. Home always stacks.
 		const narrow = narrowWindow();
@@ -3031,7 +3634,6 @@ function newSignal(env) {
 		ws = firstRow(p, screen, ws, flank, narrow ? 2 : 4);
 		const stack = [];
 		if (flank) {
-			// Mirrored: one card each side of the number; any others in a balanced row beneath.
 			// Mirrored: one card each side of the number; any others in a balanced row beneath. The
 			// row does not wrap (a wrapped flank stacked its cards one per line).
 			stack.push(ui.row({ align: "center", justify: "center", gap: 32 }, [ws[0], centerCol, ws[1]]));
@@ -3057,9 +3659,24 @@ function newSignal(env) {
 		const tall = !(flank && ws.length === 2);
 		const cells = narrow ? 2 : screen === "home" ? 3 : 4;
 		const rows = flank ? 1 + Math.ceil((ws.length - 2) / cells) : Math.ceil(ws.length / cells);
-		offerLight(p, kind, busy, still, lightArea(screen, rows, flank));
-		state.scene = { screen: screen, kind: kind, p: p, busy: busy, still: still, tall: tall, at: now() };
-		const drawn = paintScene(state.scene);
+		describeLight(p, kind, busy, still, lightArea(screen, rows, flank), own);
+		const drawn = sceneNow(
+			{
+				screen: screen,
+				kind: kind,
+				p: p,
+				busy: busy,
+				still: still,
+				tall: tall,
+				aspect: (560 / (tall ? 400 : 180)) * 0.77,
+				depth: state.depth,
+				glass: state.glass,
+				intensity: state.intensity,
+				stamp: own,
+				at: nowMs,
+			},
+			over,
+		);
 		if (drawn.wash) {
 			const id = drawn.wash;
 			{
@@ -3124,7 +3741,7 @@ function newSignal(env) {
 				label(title, { color: INK, size: 11, weight: "bold" }),
 				ui.spacer({ grow: 1 }),
 				status,
-				label(i18n.Date(nowMs, "monthDay") + "  " + `${pad2(hour)}:${pad2(minute)}`),
+				label(dateTime(nowMs, hour, minute, i18n.Locale().id)),
 			]),
 			hero(s, "home", p, view, nowMs),
 		];
@@ -3132,22 +3749,25 @@ function newSignal(env) {
 			if (p.separators) {
 				children.push(rule());
 			}
+			const version = [prefsStamp(p), look(), marksOf(["latest"]), minutesAgo(nowMs, s.latest.updated)].join("|");
 			children.push(
-				ui.row({ w: "full", align: "center", gap: 10 }, [
-					ui.icon("speech-bubble", { size: 12, color: "text-muted" }),
-					label(t("signal.last")),
-					ui.text(s.latest.title, {
-						size: 11,
-						mono: true,
-						color: "text-weak",
-						noWrap: true,
-						truncate: true,
-						shrink: true,
-						minW: 0,
-					}),
-					ui.spacer({ grow: 1 }),
-					label(ago(nowMs, s.latest.updated), { weight: "regular" }),
-				]),
+				memo(view, "sg-latest", version, () =>
+					ui.row({ w: "full", align: "center", gap: 10 }, [
+						ui.icon("speech-bubble", { size: 12, color: "text-muted" }),
+						label(t("signal.last")),
+						ui.text(s.latest.title, {
+							size: 11,
+							mono: true,
+							color: "text-weak",
+							noWrap: true,
+							truncate: true,
+							shrink: true,
+							minW: 0,
+						}),
+						ui.spacer({ grow: 1 }),
+						label(ago(nowMs, s.latest.updated), { weight: "regular" }),
+					]),
+				),
 			);
 		}
 		return ui.col({ w: "full", gap: 20, px: 18, py: 10 }, children);
@@ -3240,7 +3860,7 @@ function newSignal(env) {
 		return ui.col({ w: "full", align: "center", gap: MINI_GAP }, rows);
 	}
 
-	function miniBody(p, s, nowMs, screen, still) {
+	function miniBody(p, s, nowMs, screen, still, view, stamp) {
 		const busy = s.busy > 0;
 		const [hour, minute] = localParts(nowMs, s.offset);
 		const title = p.titleText !== "" || p.userName !== "" ? greeting(p, hour) : "SIGNAL";
@@ -3252,9 +3872,9 @@ function newSignal(env) {
 				statusDot(p, busy, 5, true, still),
 				label(busy ? t("signal.running", { count: s.busy }) : t("signal.idle"), { size: 9 }),
 			]),
-			label(i18n.Date(nowMs, "monthDay") + "  " + pad2(hour) + ":" + pad2(minute), { size: 9 }),
+			label(dateTime(nowMs, hour, minute, i18n.Locale().id), { size: 9 }),
 		]);
-		const center = centerBlock(p, s, screen, MINI_CENTER, still);
+		const center = centerBlock(p, s, screen, MINI_CENTER, still, view, stamp, nowMs);
 		const layout = screen === "home" ? "stack" : p.draftLayout;
 		const cols = screen === "home" ? 3 : 4;
 		const all = screenWidgets(p, screen);
@@ -3294,57 +3914,48 @@ function newSignal(env) {
 		return ui.col({ w: "full", align: "center", gap: 12 }, parts);
 	}
 
-	// The preview paints its own light, so Minimal Pond must leave it alone: it is told while the
-	// preview shows, and the preview stands between the two strips Pond looks for.
-	function previewFrame() {
-		const frame = env.backdrop ? env.backdrop.frame() : null;
-		if (frame === null || state.previewTold) {
-			return frame;
-		}
-		state.previewTold = true;
-		const say = (on) => env.backdrop.offer({ v: 2, kind: 0, palette: [], strength: 0, mist: 0, ink: "#000000", busy: false, still: true, preview: on });
-		say(true);
-		task.spawn(async () => {
-			while (!state.disposed && now() - (state.lastPreview ?? 0) < 1500) {
-				await task.wait(0.3);
-			}
-			state.previewTold = false;
-			// A screen drawn since then has already described its own light.
-			if (!state.disposed && now() - state.lastHome > 1500 && now() - state.lastDraft > 1500) {
-				say(false);
-			}
-		});
-		return frame;
-	}
-
 	function preview(p, view, screen) {
 		tick.Version();
 		changed.Version();
 		const [s, nowMs] = scanNow();
 		state.lastPreview = nowMs;
 		const still = p.respectReducedMotion === true && view != null && view.reducedMotion === true;
-		state.depth = p.depth === true;
-		state.glass = hasGlass(p) ? glass() : null;
-		state.intensity = clamp((tonumber(p.motionIntensity) ?? 100) / 100, 0, 2);
+		dress(p, null);
+		const own = [prefsStamp(p), look()].join("|");
 		const live = screen === "home" ? p.home : p.newSession;
 		const kids = [];
 		if (!live) {
+			delete state.scenes.preview;
 			kids.push(ui.box({ w: "full", py: 24, align: "center", justify: "center" }, [label(t("preview.off"))]));
 		} else {
 			const kind = screen === "home" ? p.homeMotion : p.draftMotion;
-			if (state.glass) {
-				const washId = ownLight(p, "preview", still, 2.2, false, s.busy > 0);
-				if (washId) {
-					kids.push(ui.image({ image: washId, w: "full", h: "full", fit: "fill", pin: { left: 0, top: 0, right: 0, bottom: 0 } }));
+			const drawn = sceneNow(
+				{
+					screen: "preview",
+					preview: true,
+					kind: kind,
+					p: p,
+					busy: s.busy > 0,
+					still: still,
+					tall: false,
+					aspect: 2.2,
+					depth: state.depth,
+					glass: state.glass,
+					intensity: state.intensity,
+					stamp: own,
+					at: nowMs,
+				},
+				null,
+			);
+			for (const id of [drawn.wash, drawn.field]) {
+				if (id) {
+					kids.push(ui.image({ image: id, w: "full", h: "full", fit: "fill", pin: { left: 0, top: 0, right: 0, bottom: 0 } }));
 				}
 			}
-			const field = background("preview", kind, p, s.busy > 0, still, false);
-			if (field) {
-				kids.push(ui.image({ image: field, w: "full", h: "full", fit: "fill", pin: { left: 0, top: 0, right: 0, bottom: 0 } }));
-			}
-			kids.push(miniBody(p, s, nowMs, screen, still));
+			kids.push(miniBody(p, s, nowMs, screen, still, view, own + "|" + still));
 		}
-		const frame = previewFrame();
+		const frame = env.backdrop ? env.backdrop.frame() : null;
+		state.previewFramed = frame !== null;
 		if (frame !== null) {
 			kids.push(ui.box({ w: 3, fill: ui.hex(frame[0]), pin: { left: 0, top: 0, bottom: 0 } }));
 			kids.push(ui.box({ w: 3, fill: ui.hex(frame[1]), pin: { right: 0, top: 0, bottom: 0 } }));
@@ -3365,13 +3976,14 @@ function newSignal(env) {
 		}
 		state.ship = null;
 		state.surf = null;
+		state.scenes = {};
 		state.swarm = null;
-		state.stars = null;
+		state.sky = null;
+		state.constellation = null;
 		state.rain = null;
 		state.trails = null;
 		state.synapse = null;
 		state.jump = null;
-		state.stars = null;
 		state.cache = null;
 		state.disposed = true;
 	}
@@ -3382,10 +3994,18 @@ function newSignal(env) {
 		reset: reset,
 		preview: preview,
 		paint: paint,
-		// Something in the block itself moves: a session is working, its square fades, or a preview shows.
-		wantsFrames: () => state.busyNow === true || now() - (state.lastBusyAt ?? 0) < 15000 || now() - (state.lastPreview ?? 0) < 1500,
+		housekeep: housekeep,
+		scanDue: scanDue,
+		sessionChanged: sessionChanged,
+		themeChanged: () => {
+			state.themes += 1;
+		},
+		// The block itself moves: a session is working, or its square still fades.
+		wantsFrames: () => scenesUp().some((sc) => state.busyNow === true || now() - (state.lastBusyAt ?? 0) < sc.p.fadeSeconds * 1000),
+		// Something is drawn behind it.
+		animates: () => scenesUp().some((sc) => sc.painted !== null && (sc.painted.wash !== null || sc.painted.field !== null)),
 		previewVisible: () => {
-			return now() - (state.lastPreview ?? 0) < 1500;
+			return now() - state.lastPreview < 1500;
 		},
 		homeVisible: () => {
 			return now() - state.lastHome < 1500;

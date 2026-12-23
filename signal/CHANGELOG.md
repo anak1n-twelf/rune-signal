@@ -1,5 +1,26 @@
 # Changelog
 
+## 0.9.0 - 2026-12-22
+
+Signal does the same with far less work, and several mistakes are gone.
+
+- **Only what changed is drawn again.** The cards and the big number are built again when their own data changes, not
+  30 times a second because a square breathes.
+- **Lighter moving fields.** `Ripples`, `Halftone dots`, `Dither (riso)`, `Scanlines`, `Ink aurora` and the lines of `Hyperjump`
+  take between about two thirds and a ninth of the time. Every pixel is the same or within one step of alpha of before.
+- **Quiet when you do not see it.** One task keeps time for everything that repeats. On other screens it only looks
+  four times a second whether Signal is back and asks the server for nothing; with the window hidden it paints nothing.
+- **Sessions are read when they change**, once a second at most, and at once when one starts or stops working.
+- **Fixed: `Constellation` with the `Starfield` theme** broke the animation until the plugin was reloaded.
+- **A background that fails is taken out on its own**, with one warning in the console, and the rest goes on.
+- **Fixed: numbers of another server.** Tokens, spend and Go limits are those of the server your tab works with, and
+  each server's readings are kept apart. The history saved until now is kept.
+- **Fixed: yesterday's tokens stayed short** when midnight passed with the app open.
+- **Fixed: typing a colour by hand** put the default colour back until all six digits were there.
+- **Fixed: the ship's picture was asked for on every frame** when it could not be loaded. It is tried three times, and
+  again when the window comes back. It is also read only if you choose `Starfield`.
+- Backgrounds you tried and left give their memory back after a few seconds.
+
 ## 0.8.0 - 2026-12-22
 
 - **Themes fill the whole page with Signal alone.** It has a window shader of its own now (`page.js`), so no other

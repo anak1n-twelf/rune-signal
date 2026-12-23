@@ -140,5 +140,6 @@ function resolve(value) {
 }
 
 M.resolve = resolve;
+M.hex = hex;
 
 module.exports = M;
