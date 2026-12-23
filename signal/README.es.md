@@ -86,8 +86,8 @@ de este plugin, y Signal no tiene relación con Lucasfilm ni con Disney.
 
 **Pantalla completa** (Ajustes › Signal) decide hasta dónde llega un tema: encendido, llena toda la página detrás del
 texto y las tarjetas; apagado, se queda alrededor de los widgets de Signal, con bordes suaves, como en la imagen de
-arriba. Signal lo hace él solo, en temas oscuros. Si también está Minimal Pond (nuestro plugin de wallpaper, aún sin
-publicar), los dos se ponen de acuerdo y Pond pinta el tema junto con la foto; ninguno necesita al otro.
+arriba. Signal lo hace él solo, en temas oscuros. Si también está [Minimal Pond](https://github.com/anak1n-twelf/rune-minimal-pond)
+(nuestro plugin de wallpaper), los dos se ponen de acuerdo y Pond pinta el tema junto con la foto; ninguno necesita al otro.
 
 ## Instalación
 

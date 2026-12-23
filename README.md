@@ -78,7 +78,8 @@ license, and Signal is not affiliated with Lucasfilm or Disney.
 
 **Full page** (Settings › Signal) decides how far a theme reaches: on, it fills the whole page behind text and cards;
 off, it stays around Signal's widgets, with soft edges, as in the picture above. Signal does this on its own, in dark
-themes. If Minimal Pond (our wallpaper plugin, not published yet) is on too, the two agree and Pond paints the theme
+themes. If [Minimal Pond](https://github.com/anak1n-twelf/rune-minimal-pond)
+(our wallpaper plugin) is on too, the two agree and Pond paints the theme
 together with the photo; neither needs the other.
 
 ### Settings › Signal, with a live preview
