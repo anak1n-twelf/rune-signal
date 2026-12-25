@@ -169,7 +169,7 @@ reload step.
 | `signal/locales/` | English and Spanish strings; every key goes in both files |
 | `signal/docs/images/` | The screenshots used in this README |
 | `signal/tests/prefs.js` | Offline checks for the UTF-8 helpers, preferences and locale parity |
-| `signal/CHANGELOG.md` | Every release, from 0.1.0 to 0.9.0 |
+| `signal/CHANGELOG.md` | Every release, from 0.1.0 to 0.10.0 |
 | `plugin.schema.json` | Schema for `plugin.toml` (editor hint) |
 | `dev/check.ps1` · `dev/check.sh` | Load the plugin in an isolated Rune instance; dependency-free POSIX checks |
 | `dev/update.ps1` | Downloads the latest release, backs up and replaces the installed plugin |
@@ -180,7 +180,7 @@ reload step.
 - [Security](SECURITY.md) — how to report a vulnerability.
 - [Contributing](CONTRIBUTING.md) — locales, JS-only checks and the test plan.
 - [Code of conduct](CODE_OF_CONDUCT.md).
-- [Changelog](signal/CHANGELOG.md) — 0.9.0, the same screens with far less work behind them and several fixes; 0.8.0, themes across the whole page with Signal alone; 0.7.0, the Starfield ship without Minimal Pond; 0.6.0, the Blood, Hyperjump and Starfield themes, settings in tabs and six more big numbers; 0.5.1, the animation loop no longer sleeps on its own screens and a cheaper render (0.5.0 moved to contract 1.22)
+- [Changelog](signal/CHANGELOG.md) — 0.10.0, the Terminator1 theme and the theme hiding behind open pickers; 0.9.0, the same screens with far less work behind them and several fixes; 0.8.0, themes across the whole page with Signal alone; 0.7.0, the Starfield ship without Minimal Pond; 0.6.0, the Blood, Hyperjump and Starfield themes, settings in tabs and six more big numbers; 0.5.1, the animation loop no longer sleeps on its own screens and a cheaper render (0.5.0 moved to contract 1.22)
   and offline tests; 0.4.0, New session never pushes the composer down, the Rows setting and the Lava lamp theme;
   0.3.1, the 5-hour history widget; 0.3.0, the Go limits widgets; 0.2.1, the perf pass on the living field;
   0.2.0, the settings preview and the themes; 0.1.0, the first release.
