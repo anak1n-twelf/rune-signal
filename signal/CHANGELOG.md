@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.10.0 - 2026-12-25
+
+- **Fixed: the theme showed through the model, effort, agent and project pickers.** The full page light goes out
+  while one is open, and also while a dialog is.
+
+- **New theme: `Terminator1`.** Liquid metal: chrome drops that melt together and part over a pool, and now and then
+  a shape that stands up out of it and melts back.
+
 ## 0.9.0 - 2026-12-22
 
 Signal does the same with far less work, and several mistakes are gone.

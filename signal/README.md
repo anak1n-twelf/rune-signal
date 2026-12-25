@@ -75,8 +75,9 @@ reads as one calm surface.
 the cards the page shows through. `Lava lamp` keeps the glass and swaps the wash for warm wax blobs that rise,
 sink and melt together. `Blood` moves the same way, as a thick dark red liquid with a wet shine. `Hyperjump` is
 the jump to light speed, calm: the lines stand still and a slow glint runs out along each. `Starfield`
-is a living night sky where a ship arrives, crosses and leaves. Type, sizes and
-placement are the same in all of them, and the living field is a setting of its own, so switching themes never moves
+is a living night sky where a ship arrives, crosses and leaves. `Terminator1` is liquid metal: chrome drops that melt
+together and part over a pool, and now and then a shape stands up out of it and melts back.
+Type, sizes and placement are the same in all of them, and the living field is a setting of its own, so switching themes never moves
 a widget.
 
 The ship is a Star Destroyer from Star Wars, © Lucasfilm Ltd. It is fan art here, not covered by this plugin's MIT

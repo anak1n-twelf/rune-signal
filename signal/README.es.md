@@ -79,7 +79,9 @@ vivo y cristal en las tarjetas que la página deja ver. `Lava lamp` mantiene el 
 gotas de cera cálidas que suben, bajan y se funden. `Blood` (Sangre) se mueve igual, como un líquido rojo oscuro,
 espeso y con brillo húmedo. `Hyperjump` (Hipersalto) es el salto a la velocidad de la luz, en calma: las líneas
 no se mueven y un destello lento recorre cada una. `Starfield` (Cielo estrellado) es
-un cielo nocturno vivo donde una nave llega, lo cruza y se va. El tipo, los tamaños y la colocación son iguales en todos, así que cambiar de tema nunca mueve un widget.
+un cielo nocturno vivo donde una nave llega, lo cruza y se va. `Terminator1` es metal líquido: gotas de cromo que se
+funden y se separan sobre un charco, y de vez en cuando una forma se yergue de él y vuelve a fundirse.
+El tipo, los tamaños y la colocación son iguales en todos, así que cambiar de tema nunca mueve un widget.
 
 La nave es un Destructor Estelar de Star Wars, © Lucasfilm Ltd. Aquí es un guiño de fans, no la cubre la licencia MIT
 de este plugin, y Signal no tiene relación con Lucasfilm ni con Disney.

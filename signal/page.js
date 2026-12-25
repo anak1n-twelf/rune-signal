@@ -7,6 +7,8 @@
 // and its moving dots come in a key colour (pure green) that is taken out exactly. Any other flat
 // surface (the composer, a menu) is an object in front of the light and stays as drawn, unless it is as
 // small as a letter of the logo, which the light goes through.
+// A composer picker (model, effort, agent, project) is painted in the page's very colour, so no pixel
+// tells them apart: the light goes out while one is open, or a dialog (Composer.Picker, Dialog.AnyOpen).
 // Text takes the light of whatever it stands on. Dark themes only: a light is not seen on white.
 
 const Light = require("./light");
@@ -19,6 +21,7 @@ const HAZE = 24; // points: how blurred the light is behind a card
 const WAIT_SECONDS = 1.5; // Minimal Pond may be starting too: compiling twice at launch is for nothing
 const RISE_SECONDS = 0.9;
 const GONE_MS = 700; // the last frame of a screen stays up a little after it closes
+const DUCK_SECONDS = 0.12; // the light goes out, or comes back, around an open picker
 const OFF_SECONDS = 0.15; // Signal goes back to its own colours before the shader stops
 const COMPILE_SECONDS = 120;
 const FRAME = 1 / 60;
@@ -163,7 +166,7 @@ M.advance = function (c, light, seconds) {
 
 // The 64 numbers of the shader. 0 on, 1 page colour, 2 card colour, 3 blur behind cards; the others
 // are the ones light.js reads.
-M.values = function (c, light, on, base, side, art) {
+M.values = function (c, light, on, base, side, art, duck = 1) {
 	const out = new Array(64).fill(0);
 	const eased = c.rise * c.rise * (3 - 2 * c.rise);
 	out[0] = on ? 1 : 0;
@@ -174,10 +177,10 @@ M.values = function (c, light, on, base, side, art) {
 	if (light !== null) {
 		light.palette.slice(0, 5).forEach((hex, i) => (out[31 + i] = pack(hex)));
 		out[55] = light.kind;
-		out[56] = Math.min(light.strength, 1) * eased;
+		out[56] = Math.min(light.strength, 1) * eased * duck;
 		out[57] = light.still && light.rest !== null ? light.rest : c.time;
 		out[58] = c.mist;
-		out[59] = Math.min(light.mist, 1) * eased;
+		out[59] = Math.min(light.mist, 1) * eased * duck;
 		out[60] = pack(light.ink);
 		out[61] = art ? 1 : 0;
 		(light.area ?? []).forEach((v, i) => (out[15 + i * 4] = v));
@@ -201,14 +204,27 @@ M.create = function (ctx, host, picture, planner) {
 	const theme = service("Theme");
 	const layout = service("Layout");
 	const app = service("App");
+	const composer = service("Composer");
+	const dialog = service("Dialog");
 	const clocks = M.clocks();
-	const s = { id: null, block: null, handle: null, ready: false, failed: false, light: null, art: [], artBusy: false, artTries: 0, artAt: 0, flip: 0, visible: true, disposed: false, stopAt: 0, since: 0, sent: null };
+	const s = { id: null, block: null, handle: null, ready: false, failed: false, light: null, art: [], artBusy: false, artTries: 0, artAt: 0, flip: 0, visible: true, disposed: false, stopAt: 0, since: 0, sent: null, duck: 1 };
 
 	function wanted() {
 		return !s.disposed && !s.failed && s.light !== null && (s.light.kind > 0 || s.light.mist > 0) && theme !== null && theme.IsDark() && !host.taken();
 	}
 	function base() {
 		return String(theme.Resolve("bg-base") || "#171717");
+	}
+	// A picker or a dialog lies on the page: an older host that cannot say leaves the light on.
+	function covered() {
+		const ask = (call) => {
+			try {
+				return Boolean(call());
+			} catch (_e) {
+				return false;
+			}
+		};
+		return ask(() => composer.Picker()) || ask(() => dialog.AnyOpen());
 	}
 	function side() {
 		try {
@@ -230,7 +246,7 @@ M.create = function (ctx, host, picture, planner) {
 		if (s.block === null) {
 			return;
 		}
-		const next = M.values(clocks, s.light, on, base(), side(), s.art.length > 0);
+		const next = M.values(clocks, s.light, on, base(), side(), s.art.length > 0, s.duck);
 		// A light that stands still sends nothing, so the window is not drawn again for it.
 		if (s.sent === null || next.some((v, i) => v !== s.sent[i])) {
 			s.sent = next;
@@ -343,6 +359,9 @@ M.create = function (ctx, host, picture, planner) {
 			upAt = now;
 		}
 		const up = want && now - upAt < GONE_MS;
+		const lit = up && covered() ? 0 : 1;
+		const most = Math.min((now - last) / 1000, FRAME * 2) / DUCK_SECONDS;
+		s.duck += Math.min(Math.max(lit - s.duck, -most), most);
 		if (up) {
 			s.stopAt = 0;
 			if (s.handle === null) {
@@ -366,7 +385,7 @@ M.create = function (ctx, host, picture, planner) {
 			}
 		}
 		last = now;
-		const moving = up && s.ready && s.visible && !(s.light.still && clocks.rise >= 1);
+		const moving = up && s.ready && s.visible && (s.duck !== lit || !(s.light.still && clocks.rise >= 1));
 		return moving ? FRAME : up || s.handle !== null ? 0.1 : Planner.NAP;
 	}
 

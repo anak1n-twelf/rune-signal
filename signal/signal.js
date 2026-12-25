@@ -1527,13 +1527,16 @@ function newSignal(env) {
 	// `blood` moves like lava, but as a thick dark liquid with a wet shine instead of a glow.
 	const BLOOD = [parseHex("#9A0A10"), parseHex("#7E060D"), parseHex("#A80D14"), parseHex("#88080F"), parseHex("#A00B16")];
 
+	// `terminator1` is liquid metal: steel, silver, the blue it mirrors, its dark and its glint.
+	const METAL = [parseHex("#8A97A6"), parseHex("#E6ECF3"), parseHex("#35597E"), parseHex("#07090D"), parseHex("#FFFFFF")];
+
 	// `jump` is the jump to light speed, calm: lines that meet behind the number and stand still, while
 	// a slow glint runs out along each. Nothing in the picture travels, so it does not make you dizzy.
 	const JUMP = [parseHex("#E2EEFF"), parseHex("#86B6FF"), parseHex("#4480FF")];
 	// `stars` is a living night sky: twinkling stars that slide by. A ship comes, crosses it and leaves (see ship).
 	const STARS = [parseHex("#E2EEFF"), parseHex("#86A6D8"), parseHex("#3C5CA0")];
-	const PALETTES = { aurora: AURORA, lava: LAVA, blood: BLOOD, jump: JUMP, stars: STARS };
-	const LIGHT_AMOUNT = { aurora: 0.345, lava: 0.47, blood: 1, jump: 0.9, stars: 1 }; // the strength each wash has when painted here
+	const PALETTES = { aurora: AURORA, lava: LAVA, blood: BLOOD, jump: JUMP, stars: STARS, terminator1: METAL };
+	const LIGHT_AMOUNT = { aurora: 0.345, lava: 0.47, blood: 1, jump: 0.9, stars: 1, terminator1: 1 }; // the strength each wash has when painted here
 
 	// Pond is painting the window: it takes the light, and the page only holds what sits on it.
 	function handedOver() {
@@ -1623,7 +1626,7 @@ function newSignal(env) {
 
 	// The themes made of blobs that rise, sink and merge.
 	function melts(p) {
-		return p.theme === "lava" || p.theme === "blood";
+		return p.theme === "lava" || p.theme === "blood" || p.theme === "terminator1";
 	}
 
 	function hasGlass(p) {
@@ -1638,7 +1641,7 @@ function newSignal(env) {
 		if (p.theme === "stars") {
 			return stars(key, state.intensity, still, tall, busy);
 		}
-		return melts(p) ? lava(key, state.intensity, still, aspect, p.theme === "blood") : wash(key, state.intensity, still);
+		return melts(p) ? lava(key, state.intensity, still, aspect, p.theme) : wash(key, state.intensity, still);
 	}
 
 	// The glass a card sits on: the theme's surface, mostly opaque, with a hairline edge.
@@ -2016,8 +2019,50 @@ function newSignal(env) {
 		return c(r, 1) + c(g, 0.8) * 256 + c(b, 0.78) * 65536 + Math.floor(alpha) * 16777216;
 	}
 
-	function lava(key, strength, still, aspect, blood) {
-		const palette = blood ? BLOOD : LAVA;
+	// One pixel of liquid metal: the drop's slope and slow ripples bend a mirrored sky, horizon and
+	// floor. The page shader (light.js) draws the same.
+	function chrome(f, sx, sy, maxA, x, y, time) {
+		const edge = clamp((f - 0.93) / 0.15, 0, 1);
+		const alpha = clamp(edge * edge * (3 - 2 * edge) * maxA, 0, 255);
+		if (alpha < 1) {
+			return 0;
+		}
+		let nx = (sx / (f * f)) * 0.24 + 0.3 * Math.sin(x * 9 + time * 0.5 + Math.sin(y * 7 - time * 0.3));
+		let ny = (sy / (f * f)) * 0.24 + 0.3 * Math.cos(y * 11 - time * 0.4 + Math.sin(x * 6));
+		const long = Math.sqrt(nx * nx + ny * ny + 1);
+		nx /= long;
+		ny /= long;
+		const nz = 1 / long;
+		const mx = 2 * nz * nx;
+		const e = 2 * nz * ny + 0.25 * mx;
+		const step = (a, b, v) => {
+			const t = clamp((v - a) / (b - a), 0, 1);
+			return t * t * (3 - 2 * t);
+		};
+		const [steel, silver, blue, dark, glint] = METAL;
+		const shine = step(0.2, 0.7, Math.pow(Math.max((nz - 0.42 * nx - 0.6 * ny) / 1.24, 0), 120));
+		const side = step(0.1, 0.9, mx) * 0.3;
+		const c = (i) => {
+			let v = steel[i];
+			const to = (colour, k) => (v += (colour[i] - v) * k);
+			to(silver, step(0.15, -0.75, e));
+			to(dark, step(-0.1, 0.2, e));
+			to(steel, step(0.18, 0.8, e));
+			to(glint, 1 - step(0.02, 0.12, Math.abs(e + 0.3)));
+			to(dark, 1 - step(0.04, 0.2, Math.abs(mx + 0.45 + 0.2 * e)));
+			to(glint, 1 - step(0.02, 0.12, Math.abs(mx - 0.55)));
+			v += blue[i] * side;
+			to(dark, (1 - step(1.05, 1.11, f)) * 0.8);
+			to(silver, 1 - step(1.01, 1.04, f));
+			return Math.floor(clamp(v + glint[i] * shine, 0, 255));
+		};
+		return c(0) + c(1) * 256 + c(2) * 65536 + Math.floor(alpha) * 16777216;
+	}
+
+	function lava(key, strength, still, aspect, look) {
+		const metal = look === "terminator1";
+		const blood = look === "blood" || metal; // both move as a heavy liquid
+		const palette = metal ? METAL : blood ? BLOOD : LAVA;
 		const LAVA_W = 96;
 		const LAVA_H = 64;
 		const s = surface("lava:" + key, LAVA_W, LAVA_H);
@@ -2025,7 +2070,7 @@ function newSignal(env) {
 			return null;
 		}
 		const time = still ? 3.1 : osClock() * 0.45;
-		const maxA = (blood ? 200 : theme.IsDark() ? 120 : 64) * strength;
+		const maxA = (metal ? 225 : blood ? 200 : theme.IsDark() ? 120 : 64) * strength;
 		const buf = s.buf;
 		const n = LAVA_BLOBS.length;
 		const bx = [];
@@ -2075,6 +2120,33 @@ function newSignal(env) {
 					g += palette[i][1] * k;
 					b += palette[i][2] * k;
 					f += k;
+				}
+				if (metal) {
+					// The pool along the bottom.
+					const px = u * aspect;
+					const level = 0.82 + 0.012 * Math.sin(px * 7 + time * 0.9) + 0.008 * Math.sin(px * 17 - time * 0.6);
+					const above = Math.max(level - v, 0);
+					const pool = 0.0025 / (above * above + 0.0004);
+					f += pool;
+					sy -= (above * pool * pool) / 0.0025;
+					// Now and then a shape stands up out of it, head and shoulders, and melts back.
+					const up = Math.pow(Math.max(Math.sin(time * 0.35), 0), 0.6);
+					if (up > 0.001) {
+						const fx = 0.76 * aspect;
+						const h = 0.36 * up;
+						const drop = (dx, dy, r) => {
+							const k = (r * r) / (dx * dx + dy * dy + 0.0004);
+							f += k;
+							sx += (dx * k * k) / (r * r);
+							sy += (dy * k * k) / (r * r);
+						};
+						drop(px - fx, v - level + h, 0.058 * up);
+						drop(px - fx + 0.062 * up, v - level + h * 0.64, 0.042 * up);
+						drop(px - fx - 0.062 * up, v - level + h * 0.64, 0.042 * up);
+						drop(px - fx, v - clamp(v, level - h * 0.68, level), 0.04 * up);
+					}
+					writeu32(buf, (y * LAVA_W + x) * 4, chrome(f, sx, sy, maxA * fu[x] * fv[y], px, v, time));
+					continue;
 				}
 				if (blood) {
 					writeu32(buf, (y * LAVA_W + x) * 4, wet(r / f, g / f, b / f, f, sx, sy, maxA * fu[x] * fv[y]));

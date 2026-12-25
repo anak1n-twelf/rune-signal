@@ -13,7 +13,7 @@
 
 const M = {};
 
-M.KINDS = { aurora: 1, lava: 2, blood: 3, jump: 4, stars: 5 };
+M.KINDS = { aurora: 1, lava: 2, blood: 3, jump: 4, stars: 5, terminator1: 6 };
 // The starry sky is a scene with a beginning, in clock units: it starts over when its page opens
 // (from) and, with less motion, stands still at a moment when the ship is there (rest). SPAN is one
 // round, SECONDS what it lasts; the ship is in view between IN and OUT.
@@ -28,6 +28,7 @@ M.WGSL = `
 //   blood: lava's movement as a thick wet liquid. Not a light: it covers the wallpaper (mp_cover)
 //   jump: the jump to light speed, calm. The lines stand still; only a glint runs out along each
 //   stars: a living night sky. A ship drops out of hyperspace, crosses and leaves (art in t_tex2)
+//   terminator1: liquid metal. Blood's drops in chrome, with a pool that a shape rises from and melts into
 //   mist: the ink clouds of Signal's plainest look
 fn mp_hash(x: f32) -> f32 { return fract(abs(sin(x) * 43758.5453)); }
 // Where the lines meet: near the middle of the page, moved over when the right panel is open.
@@ -149,8 +150,10 @@ fn mp_stars(uv: vec2<f32>, t: f32, aspect: f32) -> vec3<f32> {
     return min(scene, vec3<f32>(1.0, 1.0, 1.0));
 }
 fn mp_scene(uv: vec2<f32>, aspect: f32) -> vec3<f32> {
-    let jump = rune_param(55u) > 3.5;
-    let kind = select(rune_param(55u), 0.0, jump);
+    let metal = rune_param(55u) > 5.5;
+    let jump = rune_param(55u) > 3.5 && !metal;
+    // Liquid metal moves like blood, and is told apart only where it is shaded.
+    let kind = select(select(rune_param(55u), 0.0, jump), 3.0, metal);
     let amount = rune_param(56u);
     let mist = rune_param(59u);
     let t = rune_param(57u);
@@ -190,8 +193,68 @@ fn mp_scene(uv: vec2<f32>, aspect: f32) -> vec3<f32> {
         tint += mp_unpack(rune_param(31u + u32(i))) * w;
         sum += w;
     }
+    if (metal) {
+        // The pool along the bottom.
+        let level = select(0.945 + 0.035 * (1.0 - smoothstep(0.08, 0.24, abs(at.x - 0.5))), 0.80, mp_zoom > 1.001) + 0.012 * sin(at.x * aspect * 7.0 + t * 0.9) + 0.008 * sin(at.x * aspect * 17.0 - t * 0.6);
+        let above = max(level - at.y, 0.0);
+        let pool = 0.0025 / (above * above + 0.0004);
+        sum += pool;
+        slope += vec2<f32>(0.0, -above) * pool * pool / 0.0025;
+        // Now and then a shape stands up out of it, head and shoulders, and melts back.
+        let up = pow(max(sin(t * 0.35), 0.0), 0.6);
+        if (up > 0.001) {
+            let foot = vec2<f32>(select(0.915, 0.76, mp_zoom > 1.001) * aspect, level);
+            let p = at * vec2<f32>(aspect, 1.0);
+            let h = select(0.47, 0.36, mp_zoom > 1.001) * up;
+            for (var j: i32 = 0; j < 4; j = j + 1) {
+                var c = foot - vec2<f32>(0.0, h);
+                var r = 0.058 * up;
+                if (j == 1) { c = foot - vec2<f32>(0.062 * up, h * 0.64); r = 0.042 * up; }
+                if (j == 2) { c = foot - vec2<f32>(-0.062 * up, h * 0.64); r = 0.042 * up; }
+                var d = p - c;
+                // The fourth is the body: a column from the pool to the neck.
+                if (j == 3) {
+                    d = p - vec2<f32>(foot.x, clamp(p.y, foot.y - h * 0.68, foot.y));
+                    r = 0.040 * up;
+                }
+                let w = r * r / (dot(d, d) + 0.0004);
+                sum += w;
+                slope += d * w * w / max(r * r, 0.000001);
+            }
+        }
+    }
     var strength = sum;
-    if (kind > 2.5) {
+    if (metal) {
+        // Chrome is what it mirrors: a bright sky, a hard dark horizon and a steel floor, bent by
+        // the drop's own slope and by slow ripples so a flat pool still flows.
+        body = smoothstep(0.985, 1.025, sum);
+        let q = at * vec2<f32>(aspect, 1.0);
+        let ripple = vec2<f32>(sin(q.x * 9.0 + t * 0.5 + sin(q.y * 7.0 - t * 0.3)), cos(q.y * 11.0 - t * 0.4 + sin(q.x * 6.0))) * 0.30;
+        let n = normalize(vec3<f32>(slope / max(sum * sum, 0.0001) * 0.24 + ripple, 1.0));
+        let mirror = 2.0 * n.z * n - vec3<f32>(0.0, 0.0, 1.0);
+        let e = mirror.y + 0.25 * mirror.x;
+        let steel = mp_unpack(rune_param(31u + 0u));
+        let silver = mp_unpack(rune_param(31u + 1u));
+        let dark = mp_unpack(rune_param(31u + 3u));
+        let glint = mp_unpack(rune_param(31u + 4u));
+        // Soft gradients give the drop its volume; a few thin hard lines make it polished metal.
+        var chrome = mix(steel * 0.70, silver, smoothstep(0.15, -0.75, e));
+        chrome = mix(chrome, dark, smoothstep(-0.02, 0.14, e));
+        chrome = mix(chrome, steel, smoothstep(0.18, 0.80, e));
+        chrome = mix(chrome, glint, 1.0 - smoothstep(0.012, 0.045, abs(e + 0.30)));
+        chrome = mix(chrome, dark, 1.0 - smoothstep(0.04, 0.14, abs(mirror.x + 0.45 + 0.2 * e)));
+        chrome = mix(chrome, glint, 1.0 - smoothstep(0.012, 0.050, abs(mirror.x - 0.55)));
+        chrome += mp_unpack(rune_param(31u + 2u)) * smoothstep(0.10, 0.90, mirror.x) * 0.30;
+        // A dark line just inside the edge and a bright lip on it.
+        chrome = mix(chrome, dark, (1.0 - smoothstep(1.05, 1.11, sum)) * 0.80);
+        chrome = mix(chrome, silver, (1.0 - smoothstep(1.01, 1.04, sum)) * 0.70);
+        let shine = pow(max(dot(n, normalize(vec3<f32>(-0.42, -0.60, 1.0))), 0.0), 120.0);
+        chrome += glint * smoothstep(0.20, 0.70, shine);
+        // Behind a card it steps back, so the words stay readable.
+        tint = min(chrome, vec3<f32>(1.0, 1.0, 1.0)) * mix(0.90, 0.32, smoothstep(0.0, 4.0, mp_haze)) * sum;
+        strength = body;
+        mp_cover = body * min(amount * 1.6, 1.0) * 0.97;
+    } else if (kind > 2.5) {
         // A drop's height is a dome (1 - 1/sum), so its slope gives the wet shine: red where it is
         // thin, almost black where it is deep and along its very edge, with one sharp highlight on the
         // side the light comes from.

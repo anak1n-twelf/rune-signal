@@ -24,7 +24,7 @@ M.ROWS = ["all", "one"];
 // Surfaces, not layouts: `ink` adds nothing over the page (the lists call it None), `aurora` sets the
 // field in colour and the cards in glass. The living field is a setting of its own, whatever the theme.
 // Add an id here and its name in both locales to offer another one.
-M.THEMES = ["ink", "aurora", "lava", "blood", "jump", "stars"];
+M.THEMES = ["ink", "aurora", "lava", "blood", "jump", "stars", "terminator1"];
 M.CENTERS = ["tokens", "sessions", "cost", "tokensWeek", "sessionsWeek", "costWeek", "streak", "limits", "clock", "none"];
 
 M.DEFAULTS = {

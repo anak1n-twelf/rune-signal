@@ -58,7 +58,7 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 async function pageChecks() {
   const Page = require("../page.js");
   const made = { shader: 0, block: 0 };
-  let win = null, last = [], taken = false, dark = true;
+  let win = null, last = [], taken = false, dark = true, picker = null, modal = false;
   const host = {
     Shaders: {
       Create: (src) => { assert.ok(src.length < 65536); made.shader++; return "s"; }, Release: () => made.shader--,
@@ -69,6 +69,8 @@ async function pageChecks() {
     Images: { Load: () => "i", State: () => ({ status: "loaded" }), Release: () => {} },
     Theme: { IsDark: () => dark, Resolve: () => "#171717" },
     Layout: { RegionOpen: () => false, SideWidth: () => 0 },
+    Composer: { Picker: () => picker },
+    Dialog: { AnyOpen: () => modal },
     App: { VisibilityChanged: { Connect: () => {} } },
   };
   global.task = { spawn: (fn) => { fn(); }, wait: (s) => wait(s > 1 ? 1 : s * 100) };
@@ -87,6 +89,17 @@ async function pageChecks() {
   taken = false;
   await wait(200);
   check("the page comes back when the other one leaves", () => assert.ok(win !== null && page.over() !== null));
+  picker = "model";
+  await wait(400);
+  check("an open picker puts the light out, the shader stays", () => assert.ok(win !== null && last[0] === 1 && last[56] === 0));
+  picker = null;
+  await wait(400);
+  check("and it comes back", () => assert.equal(last[56], 1));
+  modal = true;
+  await wait(400);
+  check("a dialog does the same", () => assert.equal(last[56], 0));
+  modal = false;
+  await wait(400);
   page.light({ ...light, area: [0.5, 160, 500, 145] });
   await wait(100);
   check("Full page off keeps the light around the block", () => assert.deepEqual([last[15], last[19], last[23], last[27]], [0.5, 160, 500, 145]));
