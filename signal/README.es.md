@@ -99,7 +99,7 @@ arriba. Signal lo hace él solo, en temas oscuros. Si también está [Minimal Po
 - **Windows o Linux.** Signal no tiene código específico de plataforma: lee las sesiones y los modelos que Rune ya
   tiene, el reloj del sistema y el servidor de Rune, así que la misma carpeta corre en ambos. El instalador de
   paquetes y la app funcionan en ambos; los scripts de ayuda del zip (`dev/update.ps1`, `dev/check.ps1`) necesitan
-  PowerShell, y el prompt del agente de abajo está escrito para Windows.
+  PowerShell.
 
 **Instalar**
 

@@ -96,8 +96,7 @@ together with the photo; neither needs the other.
 - **OpenCode Rune 1.22 or newer.** Signal uses official APIs only (contract `1.22`).
 - **Windows or Linux.** Signal has no platform-specific code: it reads the sessions and models Rune already has,
   the system clock and Rune's own server, so the same folder runs on both. The package installer and the app work
-  on both; the zip helper scripts (`dev/update.ps1`, `dev/check.ps1`) need PowerShell, and the agent prompt below
-  is written for Windows.
+  on both; the zip helper scripts (`dev/update.ps1`, `dev/check.ps1`) need PowerShell.
 
 **Install**
 
