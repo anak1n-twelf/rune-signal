@@ -142,7 +142,8 @@ function routeShowsSignal(route) {
 	if (route.kind === "home" || route.kind === "draft") {
 		return true;
 	}
-	return route.kind === "settings" && route.settingsPage === "signal";
+	// Newer hosts put the plugin id before the page id: "signal.signal".
+	return route.kind === "settings" && (route.settingsPage === "signal" || route.settingsPage === "signal.signal");
 }
 
 // hourly.json: { version: 2, samples: [{ t, used, server }] }. Only readings from the last five hours are

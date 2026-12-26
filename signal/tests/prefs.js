@@ -158,6 +158,7 @@ check("routeShowsSignal gates on Signal screens", () => {
   assert.equal(Signal.routeShowsSignal({ kind: "home" }), true);
   assert.equal(Signal.routeShowsSignal({ kind: "draft" }), true);
   assert.equal(Signal.routeShowsSignal({ kind: "settings", settingsPage: "signal" }), true);
+  assert.equal(Signal.routeShowsSignal({ kind: "settings", settingsPage: "signal.signal" }), true);
   assert.equal(Signal.routeShowsSignal({ kind: "settings", settingsPage: "other" }), false);
   assert.equal(Signal.routeShowsSignal({ kind: "session", sessionId: "s1" }), false);
   assert.equal(Signal.routeShowsSignal({ kind: "automations" }), false);
