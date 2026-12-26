@@ -120,9 +120,9 @@ opencode plugin remove github:anak1n-twelf/rune-signal#main
 ```
 
 **Coming from a zip or a manual copy?** Remove `%APPDATA%\rune-opencode\plugins\signal` on Windows
-(`~/.local/share/rune-opencode/plugins/signal` on Linux), and remove any `--plugin-dir` pointing at Signal, before
-installing the package. Two copies of the same plugin ID conflict, and `--plugin-dir` cannot be combined with the
-package install.
+(`~/.local/share/rune-opencode/plugins/signal` on Linux) and any `--plugin-dir` pointing at Signal before installing
+the package. Signal is GUI-only, so a leftover local copy does not error: the app loads that copy, and the package
+and its updates are not used until the copy is removed.
 
 **Manual install (zip)**
 
@@ -147,8 +147,8 @@ Source: https://github.com/anak1n-twelf/rune-signal (branch main)
 
 1. Check for an old zip or manual copy at %APPDATA%\rune-opencode\plugins\signal (Linux:
    ~/.local/share/rune-opencode/plugins/signal). If it is a junction or reparse point, stop and tell me: it is a
-   development checkout. If it is a normal folder, stop and ask me before removing it; two copies of the same
-   plugin ID conflict.
+   development checkout. If it is a normal folder, stop and ask me before removing it; a leftover local copy of
+   this GUI-only plugin does not error, it hides the package and its updates.
 2. Run: opencode plugin add github:anak1n-twelf/rune-signal#main
    If opencode is not on PATH, use the opencode CLI shipped with OpenCode Rune.
 3. Do not edit other plugins, and do not touch other files in the OpenCode config folder
