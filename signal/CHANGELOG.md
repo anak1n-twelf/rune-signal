@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.10.1 - 2026-12-26
+
+- **Signal recognises its own settings page again.** Current OpenCode versions name it `signal.signal`, so Signal did
+  not count it as one of the screens where its preview has to stay alive.
+- **Install with one command:** `opencode plugin add github:anak1n-twelf/rune-signal#main`, which also keeps it up to
+  date. `dev/update.ps1` is now only for zip installs and stops when that package is installed.
+
 ## 0.10.0 - 2026-12-25
 
 - **Fixed: the theme showed through the model, effort, agent and project pickers.** The full page light goes out
