@@ -95,69 +95,96 @@ together with the photo; neither needs the other.
 
 - **OpenCode Rune 1.22 or newer.** Signal uses official APIs only (contract `1.22`).
 - **Windows or Linux.** Signal has no platform-specific code: it reads the sessions and models Rune already has,
-  the system clock and Rune's own server, so the same folder runs on both. The updater script and the
-  agent prompt below are Windows (PowerShell); on Linux, replace the folder by hand.
+  the system clock and Rune's own server, so the same folder runs on both. The package installer and the app work
+  on both; the zip helper scripts (`dev/update.ps1`, `dev/check.ps1`) need PowerShell, and the agent prompt below
+  is written for Windows.
 
 **Install**
 
-1. Copy the `signal` folder into your Rune plugins folder, **or** start Rune with `--plugin-dir` pointing at the
-   folder that contains `signal`. Never both.
-   - Windows: `%APPDATA%\rune-opencode\plugins\signal`.
-   - Linux: `~/.local/share/rune-opencode/plugins/signal`.
+```sh
+opencode plugin add github:anak1n-twelf/rune-signal#main
+```
+
+With `#main`, OpenCode Desktop checks for updates at startup and every 24 hours, installs a newer commit and reloads
+the plugin. On first start, confirm Signal when OpenCode Desktop asks for its capabilities. Then open
+**Settings › Extensions › Plugins**, enable **Signal** if it is off, and reload it there or restart Rune if it does
+not appear. Open **Settings › Signal** to set the name, the centre number, the widgets, the background and the theme.
+
+Signal is a GUI-only package: it has no server part, no `@opencode/plugin` dependency and no separate skills to copy.
+The package includes every plugin module, both locales, the documentation and every image under `signal/`.
+
+**Remove the package**
+
+```sh
+opencode plugin remove github:anak1n-twelf/rune-signal#main
+```
+
+**Coming from a zip or a manual copy?** Remove `%APPDATA%\rune-opencode\plugins\signal` on Windows
+(`~/.local/share/rune-opencode/plugins/signal` on Linux), and remove any `--plugin-dir` pointing at Signal, before
+installing the package. Two copies of the same plugin ID conflict, and `--plugin-dir` cannot be combined with the
+package install.
+
+**Manual install (zip)**
+
+1. Download `signal-*.zip` from the [latest release](https://github.com/anak1n-twelf/rune-signal/releases/latest)
+   and extract it into `%APPDATA%\rune-opencode\plugins` on Windows (`~/.local/share/rune-opencode/plugins` on
+   Linux), so `plugins/signal/plugin.toml` exists.
 2. Restart Rune.
 3. Open **Settings › Extensions › Plugins** and enable **Signal**.
 4. Open **Settings › Signal** to set the name, the centre number, the widgets and the background.
 
+`dev/update.ps1` is only for zip installs; it refuses to run while Signal is configured as a package.
+
 ## Install with an agent
 
-Copy this prompt into OpenCode (or any agent with shell access) on the Windows machine. GitHub adds a copy
-button to the block.
+Copy this prompt into OpenCode (or any agent with shell access) on the machine where OpenCode Rune runs. GitHub adds
+a copy button to the block.
 
 ```text
-Install the Signal plugin for OpenCode Rune on this Windows machine.
+Install the Signal plugin for OpenCode Rune on this machine.
 
-Source: https://github.com/anak1n-twelf/rune-signal (latest release)
-Target: %APPDATA%\rune-opencode\plugins\signal
+Source: https://github.com/anak1n-twelf/rune-signal (branch main)
 
-1. Read the latest release with the GitHub API. Pick the asset named signal-*.zip and download it to a temp folder.
-2. Check that the zip contains signal/plugin.toml and signal/init.js, and read the version from
-   plugin.toml.
-3. If the target exists and is a junction or reparse point, stop and tell me: that is a development checkout and I
-   should update it with git pull instead. Do not replace it.
-4. If the target exists as a normal folder, copy it to %APPDATA%\rune-opencode\plugin-backups\signal-<timestamp>
-   first.
-5. Replace the target with the signal/ folder from the zip.
-6. Do not touch %USERPROFILE%\.config\opencode. Do not start, restart or reconfigure Rune.
-7. Report the installed version and tell me to reload: Settings > Extensions > Plugins > Signal > Reload (or restart
-   Rune).
+1. Check for an old zip or manual copy at %APPDATA%\rune-opencode\plugins\signal (Linux:
+   ~/.local/share/rune-opencode/plugins/signal). If it is a junction or reparse point, stop and tell me: it is a
+   development checkout. If it is a normal folder, stop and ask me before removing it; two copies of the same
+   plugin ID conflict.
+2. Run: opencode plugin add github:anak1n-twelf/rune-signal#main
+   If opencode is not on PATH, use the opencode CLI shipped with OpenCode Rune.
+3. Do not edit other plugins, and do not touch other files in the OpenCode config folder
+   (%USERPROFILE%\.config\opencode on Windows, ~/.config/opencode on Linux). Do not start, restart or reconfigure
+   Rune. Tell me to confirm Signal when OpenCode Desktop asks for its capabilities on first start, then to enable
+   Signal in Settings > Extensions > Plugins and reload it there (or restart Rune) if it is not on.
+4. Report the result and the installed version if opencode plugin list shows it.
 
-If anything fails, stop and show me the error. Do not delete anything outside the target and the backup folder.
+If anything fails, stop and show me the error.
 ```
 
-The agent needs PowerShell and network access; no admin rights. It does not touch your sessions. On Linux,
-download the same `signal-*.zip` and put its `signal/` folder in `~/.local/share/rune-opencode/plugins/signal` (or the `--plugin-dir` one).
+The agent needs network access; no admin rights. It does not touch your sessions.
 
 ## Updating
 
-Rune updates **the app**, not its plugins. A plugin is a folder the host reads at startup, so a new Signal
-release means replacing that folder:
+With `#main`, OpenCode Desktop checks for updates at startup and every 24 hours, installs a newer commit and reloads
+the plugin. If the new version fails to load, the previous one keeps running and stays installed. Without `#main`,
+run `opencode plugin update`. To remove the package: `opencode plugin remove github:anak1n-twelf/rune-signal#main`.
 
-1. Check the latest [release](https://github.com/anak1n-twelf/rune-signal/releases).
-2. Replace the `signal` folder with the `signal` folder from the new `signal-<version>.zip`.
-3. Reload: **Settings › Extensions › Plugins › Signal › Reload**, or restart Rune.
+Signal keeps its settings in Rune's plugin store and its sampled five-hour Go history in `hourly.json` inside its
+own plugin data folder, both outside the plugin and package cache folders, so updates keep them. See the
+[CHANGELOG.md](CHANGELOG.md) for what changed.
 
-Signal keeps its settings in Rune's plugin store and its sampled five-hour Go history in `hourly.json` inside its own
-plugin data folder, so the folder ships no state file; keeping a copy of the old folder is still a good idea.
-
-Or run the updater from a checkout:
+A zip install is the manual alternative: extract the new `signal-*.zip` over `plugins/signal` and reload, or from a
+checkout run:
 
 ```powershell
 powershell -ExecutionPolicy Bypass -File dev/update.ps1 -Check
 powershell -ExecutionPolicy Bypass -File dev/update.ps1
 ```
 
-It downloads the latest release asset, backs up the installed folder, replaces `plugins\signal` and prints the
-reload step.
+It downloads the latest release asset, backs up the installed folder, replaces `plugins\signal` and prints the reload
+step. `dev/update.ps1` is for zip installs only: it refuses to run while Signal is configured as a package, so it
+cannot add a second copy.
+
+
 
 ## Using Signal
 

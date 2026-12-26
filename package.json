@@ -1,0 +1,26 @@
+{
+  "name": "rune-signal",
+  "version": "0.10.0",
+  "description": "A minimal OpenCode-style Home: your activity, rhythm and usage at a glance, and a living dot-matrix field on New session. Official 1.22 APIs only.",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/anak1n-twelf/rune-signal.git"
+  },
+  "exports": {
+    "./gui-experimental": "./signal/plugin.toml"
+  },
+  "files": [
+    "signal/plugin.toml",
+    "signal/*.js",
+    "signal/locales/*.json",
+    "signal/assets/*.png",
+    "signal/docs/images/*.png",
+    "signal/docs/images/*.jpg",
+    "signal/README.md",
+    "signal/README.es.md",
+    "signal/CHANGELOG.md",
+    "signal/LICENSE",
+    "signal/PRIVACY.md"
+  ]
+}

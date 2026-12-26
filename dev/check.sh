@@ -66,4 +66,58 @@ if (missing.length || extra.length) {
 console.log("dev/check.sh: locales match (" + en.length + " keys)");
 ' || fail "en.json and es.json do not have the same keys"
 
+# 4. Root package for `opencode plugin add`: name, version, export target and shipped files.
+node - "$repo_dir" <<'NODE'
+const fs = require("fs"), path = require("path");
+const root = process.argv[2];
+const fail = (msg) => { console.error("dev/check.sh: " + msg); process.exit(1); };
+let pkg;
+try { pkg = JSON.parse(fs.readFileSync(path.join(root, "package.json"), "utf8")); } catch (e) { fail("package.json: " + e.message); }
+const pluginDir = path.join(root, "signal");
+const toml = fs.readFileSync(path.join(pluginDir, "plugin.toml"), "utf8");
+const manifestVersion = (/^version = "([^"]+)"/m.exec(toml) || [])[1];
+if (!manifestVersion) fail("signal/plugin.toml has no version");
+if (pkg.name !== "rune-signal") fail("package.json name must be rune-signal (found " + pkg.name + ")");
+if (pkg.version !== manifestVersion) fail("package.json version " + pkg.version + " differs from plugin.toml " + manifestVersion);
+const exp = pkg.exports || {};
+const target = exp["./gui-experimental"];
+if (typeof target !== "string" || !target) fail("package.json exports[\"./gui-experimental\"] is missing");
+if (!fs.existsSync(path.resolve(root, target))) fail("package.json exports[\"./gui-experimental\"] target is missing: " + target);
+if (path.basename(target) !== "plugin.toml") fail("package.json exports[\"./gui-experimental\"] must point to plugin.toml");
+if (!Array.isArray(pkg.files) || pkg.files.length === 0) fail("package.json has no files list");
+const toRegExp = (glob) => {
+  let out = "";
+  for (let i = 0; i < glob.length; i++) {
+    const ch = glob[i];
+    if (ch === "*") {
+      if (glob[i + 1] === "*") { out += ".*"; i++; if (glob[i + 1] === "/") i++; }
+      else out += "[^/]*";
+    } else out += ch.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  }
+  return new RegExp("^" + out + "$");
+};
+const matchers = pkg.files.map((entry) => {
+  const clean = entry.replace(/^\.\//, "").replace(/\/+$/, "");
+  return { exact: clean, re: toRegExp(clean) };
+});
+const isListed = (rel) => matchers.some((m) => {
+  if (rel === m.exact || rel.startsWith(m.exact + "/")) return true;
+  return m.re.test(rel);
+});
+const walk = (dir) => fs.readdirSync(dir, { withFileTypes: true }).flatMap((d) => {
+  const full = path.join(dir, d.name);
+  const rel = path.relative(root, full).split(path.sep).join("/");
+  if (d.isDirectory()) {
+    if (rel === "signal/tests" || rel.startsWith("signal/tests/") || rel === "signal/.github" || rel.startsWith("signal/.github/")) return [];
+    return walk(full);
+  }
+  return [rel];
+});
+const shipped = walk(pluginDir);
+const missing = shipped.filter((rel) => !isListed(rel));
+if (missing.length) fail("package.json files misses: " + missing.join(", "));
+const assets = shipped.filter((rel) => /\.(wgsl|png|jpe?g|gif|webp|svg)$/i.test(rel));
+console.log("dev/check.sh: package.json OK (" + pkg.name + " " + pkg.version + ", " + shipped.length + " shipped files, " + assets.length + " images/shader files covered)");
+NODE
+
 echo "dev/check.sh: OK ($plugin_dir)"

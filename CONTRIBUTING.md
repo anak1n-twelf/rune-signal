@@ -14,7 +14,7 @@ distributed under that license, and that you have the rights needed to submit it
   `signal/plugin.toml` (id, semantic version, contract), runs `node --check` on every `.js` module, verifies that each
   module parses, and checks that `en.json` and `es.json` carry the same keys. Pass a plugin folder as
   the first argument to check a different checkout, e.g. `sh dev/check.sh path/to/signal`. On Windows, `dev/check.ps1`
-  still loads the plugin in an isolated Rune instance, and `dev/update.ps1` installs or updates it from the releases.
+  still loads the plugin in an isolated Rune instance, and `dev/update.ps1` installs or updates a zip copy from the releases.
 - Do not commit credentials, session ids, real session data, or personal absolute paths.
 - Do not edit `signal/LICENSE`.
 
