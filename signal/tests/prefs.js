@@ -143,6 +143,36 @@ check("resolve survives junk", () => {
   assert.doesNotThrow(() => prefs.resolve(undefined));
   assert.doesNotThrow(() => prefs.resolve({ motionIntensity: "abc" }));
 });
+check("empty states of recent, context and projects use their own keys", () => {
+  const Widgets = require("../widgets.js");
+  const words = ["en.json", "es.json"].map((f) => JSON.parse(fs.readFileSync(path.join(__dirname, "..", "locales", f), "utf8")));
+  const empty = {
+    recent: { today: { count: 0 }, recent: [] },
+    context: { context: null },
+    projects: { projects: [] },
+  };
+  const asked = {};
+  let active = "";
+  const kit = {
+    s: null, N: 84, now: 0, hour: 0, minute: 0, clock: 0, reduced: false, ink: "x", cellW: 188,
+    limits: {}, t: (k) => { (asked[active] ??= []).push(k); return k; },
+    i18n: { Date: () => "" }, compact: String, money: String, delta: () => "", duration: () => "",
+    label: (x) => x, iconLabel: (x) => x, caption: (x) => x, big: (x) => x, card: (x) => x,
+    dial: (x) => x, statusDot: (x) => x, ago: () => "",
+  };
+  for (const [id, state] of Object.entries(empty)) {
+    active = id;
+    kit.s = state;
+    kit.widget = Widgets.byId[id];
+    Widgets.byId[id].render(kit);
+  }
+  for (const [id, key] of Object.entries({ recent: "widget.recent.empty", context: "widget.context.empty", projects: "widget.projects.empty" })) {
+    assert.ok(asked[id] && asked[id].includes(key), id + " uses " + key);
+    assert.ok(!asked[id].includes("signal.noModels"), id + " does not borrow the models key");
+    for (const w of words) assert.ok(w[key], key + " missing translation");
+  }
+});
+
 check("locales have the same keys", () => {
   const load = (f) => JSON.parse(fs.readFileSync(path.join(__dirname, "..", "locales", f), "utf8"));
   const keys = (o, p = "") => Object.entries(o).flatMap(([k, v]) => typeof v === "object" ? keys(v, p + k + ".") : [p + k]);
@@ -151,10 +181,11 @@ check("locales have the same keys", () => {
 check("manifest declares contract 1.22", () => {
   const toml = fs.readFileSync(path.join(__dirname, "..", "plugin.toml"), "utf8");
   assert.match(toml, /^contract = "1\.22"\r?$/m);
-  const pkg = JSON.parse(fs.readFileSync(path.join(__dirname, "..", "..", "package.json"), "utf8"));
+  const manifest = path.join(__dirname, "..", "..", "package.json");
   const version = /^version = "([^"]+)"\r?$/m.exec(toml);
   assert.ok(version, "plugin.toml has a version");
-  assert.equal(pkg.version, version[1]);
+  // The published repo keeps a package.json beside the plugin; this workspace does not.
+  if (fs.existsSync(manifest)) assert.equal(JSON.parse(fs.readFileSync(manifest, "utf8")).version, version[1]);
 });
 check("routeShowsSignal gates on Signal screens", () => {
   const Signal = require("../signal.js");

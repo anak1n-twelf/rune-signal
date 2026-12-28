@@ -295,6 +295,30 @@ test("one job that fails does not stop the others (S7)", async () => {
 	assert.ok(good >= 15);
 });
 
+test("bounded recent sessions equal a full stable sort", () => {
+	let seed = 1234567;
+	const rnd = (n) => { seed = (seed * 1103515245 + 12345) & 0x7fffffff; return seed % n; };
+	for (let trial = 0; trial < 40; trial++) {
+		const sessions = [];
+		for (let i = 0; i < 30; i++) {
+			sessions.push(session("s" + i, { busy: rnd(2) === 0, updated: START - rnd(4) * 1000 }));
+		}
+		const expected = sessions.slice().sort((a, b) => {
+			if (a.busy !== b.busy) return a.busy ? -1 : 1;
+			return b.updated - a.updated;
+		}).slice(0, 12).map((s) => [s.id, s.busy, s.updated]);
+		const h = host(root, { prefs: { homeW1: "recent" }, sessions: sessions });
+		h.start();
+		const def = require(path.join(root, "widgets.js")).byId.recent;
+		const render = def.render;
+		let got = null;
+		def.render = (k) => { got = k.s.recent.map((s) => [s.id, s.busy, s.updated]); return render(k); };
+		h.render();
+		h.close();
+		assert.deepEqual(got, expected, "trial " + trial);
+	}
+});
+
 (async () => {
 	let failed = 0;
 	const only = process.argv[2];

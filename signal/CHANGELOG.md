@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.10.3 - 2026-12-28
+
+### Fixed
+
+- Recent, Context and Projects each say their own message when they are empty.
+
+### Changed
+
+- Home keeps a short list while it looks through recent sessions, so it does less work with a long history.
+
 ## 0.10.2 - 2026-12-28
 
 - **Signal runs on macOS.** `plugin.toml` now lists `macos` next to Windows and Linux, so the release zip is no

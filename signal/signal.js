@@ -909,7 +909,25 @@ function newSignal(env) {
 		}
 		let busy = 0;
 		let latest = null;
+		const RECENT_MAX = 12;
 		const recent = [];
+		const keepRecent = (entry) => {
+			let at = recent.length;
+			for (let i = 0; i < recent.length; i++) {
+				const other = recent[i];
+				if (entry.busy !== other.busy ? entry.busy : entry.updated > other.updated) {
+					at = i;
+					break;
+				}
+			}
+			if (at >= RECENT_MAX) {
+				return;
+			}
+			recent.splice(at, 0, entry);
+			if (recent.length > RECENT_MAX) {
+				recent.pop();
+			}
+		};
 		for (const session of listOf(sessions.List({ server: "*" }))) {
 			if (session.parentId === undefined || session.parentId === null) {
 				const updated = tonumber(session.updated) ?? 0;
@@ -931,20 +949,24 @@ function newSignal(env) {
 				const rawStatus = session.status;
 				const status = String(rawStatus === undefined || rawStatus === null || rawStatus === false ? (session.busy === true ? "busy" : "idle") : rawStatus);
 				statuses[status] = (statuses[status] ?? 0) + 1;
-				recent.push({
-					id: String(session.id),
-					serverId: session.serverId,
-					title: str(session.title),
-					directory: str(session.directory),
-					updated: updated,
-					busy: session.busy === true,
-					context: ctxTokens,
-					status: status,
-					usageProvider: luaOr(session.usageProviderId, session.providerId),
-					usageModel: luaOr(session.usageModelId, session.modelId),
-					provider: session.providerId,
-					modelId: session.modelId,
-				});
+				const isBusy = session.busy === true;
+				const last = recent.length >= RECENT_MAX ? recent[RECENT_MAX - 1] : null;
+				if (!last || (isBusy !== last.busy ? isBusy : updated > last.updated)) {
+					keepRecent({
+						id: String(session.id),
+						serverId: session.serverId,
+						title: str(session.title),
+						directory: str(session.directory),
+						updated: updated,
+						busy: isBusy,
+						context: ctxTokens,
+						status: status,
+						usageProvider: luaOr(session.usageProviderId, session.providerId),
+						usageModel: luaOr(session.usageModelId, session.modelId),
+						provider: session.providerId,
+						modelId: session.modelId,
+					});
+				}
 				if (!latest || updated > latest.updated) {
 					latest = { title: str(session.title), updated: updated };
 				}
@@ -1039,15 +1061,6 @@ function newSignal(env) {
 			if (days[i].count > 0) {
 				activeDays += 1;
 			}
-		}
-		recent.sort((a, b) => {
-			if (a.busy !== b.busy) {
-				return a.busy ? -1 : 1;
-			}
-			return b.updated - a.updated;
-		});
-		if (recent.length > 12) {
-			recent.length = 12;
 		}
 		for (const item of recent) {
 			item.model = modelName(item.provider, item.modelId);

@@ -358,7 +358,7 @@ define({
 			);
 		}
 		if (rows.length === 0) {
-			rows.push(k.caption(k.t("signal.noModels")));
+			rows.push(k.caption(k.t("widget.recent.empty")));
 		}
 		return k.card({
 			icon: k.widget.icon,
@@ -395,7 +395,7 @@ define({
 			);
 		}
 		const value = !c ? "–" : c.limit > 0 ? String(Math.floor(frac * 100 + 0.5)) + "%" : k.compact(c.used);
-		const cap = !c ? k.t("signal.noModels") : k.compact(c.used) + " / " + (c.limit > 0 ? k.compact(c.limit) : "?");
+		const cap = !c ? k.t("widget.context.empty") : k.compact(c.used) + " / " + (c.limit > 0 ? k.compact(c.limit) : "?");
 		return k.card({
 			icon: k.widget.icon,
 			title: k.t(k.widget.title),
@@ -553,7 +553,7 @@ define({
 			);
 		}
 		if (rows.length === 0) {
-			rows.push(k.caption(k.t("signal.noModels")));
+			rows.push(k.caption(k.t("widget.projects.empty")));
 		}
 		return k.card({
 			icon: k.widget.icon,

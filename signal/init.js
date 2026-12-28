@@ -193,7 +193,7 @@ module.exports = plugin.defineWindow((ctx) => {
 			if (!p.home) {
 				return null;
 			}
-			return signal.home(p, { directory: props ? props.directory : undefined }, view);
+			return signal.home(p, undefined, view);
 		},
 	});
 
@@ -213,7 +213,6 @@ module.exports = plugin.defineWindow((ctx) => {
 	const settingsEnv = {
 		ctx: ctx,
 		prefs: prefs,
-		patch: patch,
 		t: t,
 		editors: {},
 		previewScreen: "home",
