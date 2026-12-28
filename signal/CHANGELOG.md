@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.10.2 - 2026-12-28
+
+- **Signal runs on macOS.** `plugin.toml` now lists `macos` next to Windows and Linux, so the release zip is no
+  longer rejected with "Not for this operating system" and loads on Apple Silicon. Reported in
+  [#2](https://github.com/anak1n-twelf/rune-signal/issues/2): Home and New session render in light and dark, and the
+  plugin has no platform-specific code. The READMEs and install paths now mention macOS. Live data and the settings
+  page were not tested on macOS by the reporter.
+
 ## 0.10.1 - 2026-12-26
 
 - **Signal recognises its own settings page again.** Current OpenCode versions name it `signal.signal`, so Signal did

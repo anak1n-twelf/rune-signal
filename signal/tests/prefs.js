@@ -151,7 +151,10 @@ check("locales have the same keys", () => {
 check("manifest declares contract 1.22", () => {
   const toml = fs.readFileSync(path.join(__dirname, "..", "plugin.toml"), "utf8");
   assert.match(toml, /^contract = "1\.22"\r?$/m);
-  assert.match(toml, /^version = "0\.10\.1"\r?$/m);
+  const pkg = JSON.parse(fs.readFileSync(path.join(__dirname, "..", "..", "package.json"), "utf8"));
+  const version = /^version = "([^"]+)"\r?$/m.exec(toml);
+  assert.ok(version, "plugin.toml has a version");
+  assert.equal(pkg.version, version[1]);
 });
 check("routeShowsSignal gates on Signal screens", () => {
   const Signal = require("../signal.js");

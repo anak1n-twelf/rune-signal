@@ -6,7 +6,7 @@
 
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 [![OpenCode Rune](https://img.shields.io/badge/OpenCode%20Rune-1.22%2B-6f42c1)](https://github.com/anomalyco/opencode-rune)
-[![Platform](https://img.shields.io/badge/platform-Windows%2FLinux-2ea44f)](#compatibilidad)
+[![Platform](https://img.shields.io/badge/platform-Windows%2FLinux%2FmacOS-2ea44f)](#compatibilidad)
 
 [Lo que hace](#lo-que-hace) · [Instalación](#instalación) · [Usar Signal](#usar-signal) · [Qué lee Signal](#qué-lee-signal) · [Privacidad](#privacidad) · [Desarrollo](#desarrollo) · [English](README.md)
 
@@ -96,10 +96,10 @@ arriba. Signal lo hace él solo, en temas oscuros. Si también está [Minimal Po
 **Requisitos**
 
 - **OpenCode Rune 1.22 o superior.** Signal usa solo APIs oficiales (contrato `1.22`).
-- **Windows o Linux.** Signal no tiene código específico de plataforma: lee las sesiones y los modelos que Rune ya
-  tiene, el reloj del sistema y el servidor de Rune, así que la misma carpeta corre en ambos. El instalador de
-  paquetes y la app funcionan en ambos; los scripts de ayuda del zip (`dev/update.ps1`, `dev/check.ps1`) necesitan
-  PowerShell.
+- **Windows, Linux o macOS.** Signal no tiene código específico de plataforma: lee las sesiones y los modelos que
+  Rune ya tiene, el reloj del sistema y el servidor de Rune, así que la misma carpeta corre en los tres. Home y
+  New session renderizan en macOS (Apple Silicon, [#2](https://github.com/anak1n-twelf/rune-signal/issues/2)); los
+  scripts de ayuda del zip (`dev/update.ps1`, `dev/check.ps1`) necesitan PowerShell.
 
 **Instalar**
 
@@ -123,15 +123,16 @@ opencode plugin remove github:anak1n-twelf/rune-signal#main
 ```
 
 **¿Vienes de un zip o de una copia manual?** Borra `%APPDATA%\rune-opencode\plugins\signal` en Windows
-(`~/.local/share/rune-opencode/plugins/signal` en Linux) y cualquier `--plugin-dir` que apunte a Signal antes de
+(`~/.local/share/rune-opencode/plugins/signal` en Linux, `~/Library/Application Support/rune-opencode/plugins/signal`
+en macOS) y cualquier `--plugin-dir` que apunte a Signal antes de
 instalar el paquete. Signal es solo de GUI, así que una copia local olvidada no da error: la app carga esa copia y
 el paquete y sus actualizaciones no se usan hasta que la copia se borra.
 
 **Instalación manual (zip)**
 
 1. Descarga `signal-*.zip` de la [última release](https://github.com/anak1n-twelf/rune-signal/releases/latest) y
-   extráelo en `%APPDATA%\rune-opencode\plugins` en Windows (`~/.local/share/rune-opencode/plugins` en Linux), de
-   modo que exista `plugins/signal/plugin.toml`.
+   extráelo en `%APPDATA%\rune-opencode\plugins` en Windows (`~/.local/share/rune-opencode/plugins` en Linux,
+   `~/Library/Application Support/rune-opencode/plugins` en macOS), de modo que exista `plugins/signal/plugin.toml`.
 2. Reinicia Rune.
 3. Abre **Settings › Extensions › Plugins** y activa **Signal**.
 4. Abre **Settings › Signal** para poner el nombre, la cifra central, los widgets y el fondo.
@@ -150,13 +151,13 @@ Instala el plugin Signal para OpenCode Rune en esta máquina.
 Origen: https://github.com/anak1n-twelf/rune-signal (rama main)
 
 1. Busca una copia vieja del zip o manual en %APPDATA%\rune-opencode\plugins\signal (Linux:
-   ~/.local/share/rune-opencode/plugins/signal). Si es un junction o reparse point, para y avísame: es un checkout
+   ~/.local/share/rune-opencode/plugins/signal, macOS: ~/Library/Application Support/rune-opencode/plugins/signal). Si es un junction o reparse point, para y avísame: es un checkout
    de desarrollo. Si es una carpeta normal, para y pregúntame antes de borrarla; una copia local olvidada de este
    plugin solo de GUI no da error: tapa el paquete y sus actualizaciones.
 2. Ejecuta: opencode plugin add github:anak1n-twelf/rune-signal#main
    Si opencode no está en el PATH, usa la CLI de opencode que viene con OpenCode Rune.
 3. No edites otros plugins ni toques otros archivos de la carpeta de configuración de OpenCode
-   (%USERPROFILE%\.config\opencode en Windows, ~/.config/opencode en Linux). No arranques, reinicies ni
+   (%USERPROFILE%\.config\opencode en Windows, ~/.config/opencode en Linux y macOS). No arranques, reinicies ni
    reconfigures Rune. Dime que confirme Signal cuando OpenCode Desktop pida sus capacidades en el primer arranque,
    y que active Signal en Settings > Extensions > Plugins y lo recargue ahí (o reinicie Rune) si no está activo.
 4. Dime el resultado y la versión instalada si opencode plugin list la muestra.
@@ -235,8 +236,8 @@ está configurado como paquete, así que no puede añadir una segunda copia.
   modelos y las estadísticas diarias y límites de uso del servidor (`GET`), dibuja con `Images`, guarda las preferencias en el
   store de plugins de Rune, escribe su propio `hourly.json` en la carpeta de datos del plugin de Signal y usa
   `App.Route` y `ui.slider`; nada de eso pide una capacidad.
-- **Windows y Linux.** Una carpeta, sin código de plataforma. Solo `dev/update.ps1` y `dev/check.ps1` necesitan
-  PowerShell; las comprobaciones de `tests/` corren en cualquier sitio con Node.
+- **Windows, Linux y macOS.** Una carpeta, sin código de plataforma. Solo `dev/update.ps1` y `dev/check.ps1`
+  necesitan PowerShell; las comprobaciones de `tests/` corren en cualquier sitio con Node.
 - Signal usa solo slots oficiales: sin overlays propios, sin pestañas extra y sin segundo dashboard.
 
 ## Privacidad

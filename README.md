@@ -7,7 +7,7 @@
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 [![Release](https://img.shields.io/github/v/release/anak1n-twelf/rune-signal?label=release)](https://github.com/anak1n-twelf/rune-signal/releases/latest)
 [![OpenCode Rune](https://img.shields.io/badge/OpenCode%20Rune-1.22%2B-6f42c1)](https://github.com/anomalyco/opencode-rune)
-[![Platform](https://img.shields.io/badge/platform-Windows%2FLinux-2ea44f)](signal/README.md#compatibility)
+[![Platform](https://img.shields.io/badge/platform-Windows%2FLinux%2FmacOS-2ea44f)](signal/README.md#compatibility)
 
 [Feature tour](#feature-tour) · [Install](#install) · [Install with an agent](#install-with-an-agent) · [Updating](#updating) · [Repository](#repository-layout) · [Docs](#project-docs) · [Español](signal/README.es.md)
 
@@ -97,7 +97,7 @@ only the chosen screen's rows show.
 opencode plugin add github:anak1n-twelf/rune-signal#main
 ```
 
-Requires **OpenCode Rune 1.22 or newer** (contract `1.22`) on **Windows or Linux**. With `#main`, OpenCode Desktop
+Requires **OpenCode Rune 1.22 or newer** (contract `1.22`) on **Windows, Linux or macOS**. With `#main`, OpenCode Desktop
 checks for updates at startup and every 24 hours, installs a newer commit and reloads the plugin. On first start,
 confirm Signal when OpenCode Desktop asks for its capabilities. Then open **Settings › Extensions › Plugins**,
 enable **Signal** if it is off, and set it up in **Settings › Signal**: the name, the centre number, the widgets,
@@ -107,13 +107,14 @@ Signal is GUI-only: the package has no server part, no `@opencode/plugin` depend
 It includes the plugin modules, both locales and every image under `signal/`, and needs only the network to install.
 
 **Coming from a zip or a manual copy?** Remove `%APPDATA%\rune-opencode\plugins\signal` (Linux:
-`~/.local/share/rune-opencode/plugins/signal`) before installing the package, and remove any `--plugin-dir` pointing
+`~/.local/share/rune-opencode/plugins/signal`, macOS: `~/Library/Application Support/rune-opencode/plugins/signal`) before installing the package, and remove any `--plugin-dir` pointing
 at Signal. Signal is GUI-only, so a leftover local copy does not error: the app loads that copy instead, and the
 package and its updates are not used until the copy is removed. To remove the package, run
 `opencode plugin remove github:anak1n-twelf/rune-signal#main`.
 
 **Manual install (zip).** Download `signal-*.zip` from the [latest release](https://github.com/anak1n-twelf/rune-signal/releases/latest)
-and extract it into `%APPDATA%\rune-opencode\plugins` (Linux: `~/.local/share/rune-opencode/plugins`), so the
+and extract it into `%APPDATA%\rune-opencode\plugins` (Linux: `~/.local/share/rune-opencode/plugins`, macOS:
+`~/Library/Application Support/rune-opencode/plugins`), so the
 manifest ends up at `plugins/signal/plugin.toml`. Or start Rune with `--plugin-dir` pointing at a folder that
 contains `signal`; never both. Restart Rune and enable Signal in **Settings › Extensions › Plugins**. `dev/update.ps1`
 is only for zip installs: it refuses to run while Signal is configured as a package.
@@ -132,13 +133,13 @@ Install the Signal plugin for OpenCode Rune on this machine.
 Source: https://github.com/anak1n-twelf/rune-signal (branch main)
 
 1. Check for an old zip or manual copy at %APPDATA%\rune-opencode\plugins\signal (Linux:
-   ~/.local/share/rune-opencode/plugins/signal). If it is a junction or reparse point, stop and tell me: it is a
+   ~/.local/share/rune-opencode/plugins/signal, macOS: ~/Library/Application Support/rune-opencode/plugins/signal). If it is a junction or reparse point, stop and tell me: it is a
    development checkout. If it is a normal folder, stop and ask me before removing it; a leftover local copy of
    this GUI-only plugin does not error, it hides the package and its updates.
 2. Run: opencode plugin add github:anak1n-twelf/rune-signal#main
    If opencode is not on PATH, use the opencode CLI shipped with OpenCode Rune.
 3. Do not edit other plugins, and do not touch other files in the OpenCode config folder
-   (%USERPROFILE%\.config\opencode on Windows, ~/.config/opencode on Linux). Do not start, restart or reconfigure
+   (%USERPROFILE%\.config\opencode on Windows, ~/.config/opencode on Linux and macOS). Do not start, restart or reconfigure
    Rune. Tell me to confirm Signal when OpenCode Desktop asks for its capabilities on first start, then to enable
    Signal in Settings > Extensions > Plugins and reload it there (or restart Rune) if it is not on.
 4. Report the result and the installed version if opencode plugin list shows it.
@@ -184,7 +185,7 @@ add a second copy.
 | `signal/locales/` | English and Spanish strings; every key goes in both files |
 | `signal/docs/images/` | The screenshots used in this README |
 | `signal/tests/prefs.js` | Offline checks for the UTF-8 helpers, preferences and locale parity |
-| `signal/CHANGELOG.md` | Every release, from 0.1.0 to 0.10.1 |
+| `signal/CHANGELOG.md` | Every release, from 0.1.0 to 0.10.2 |
 | `plugin.schema.json` | Schema for `plugin.toml` (editor hint) |
 | `dev/check.ps1` · `dev/check.sh` | Load the plugin in an isolated Rune instance; dependency-free POSIX checks |
 | `dev/update.ps1` | Zip installs only: downloads the latest release, backs up and replaces the installed plugin |
@@ -195,7 +196,7 @@ add a second copy.
 - [Security](SECURITY.md) — how to report a vulnerability.
 - [Contributing](CONTRIBUTING.md) — locales, JS-only checks and the test plan.
 - [Code of conduct](CODE_OF_CONDUCT.md).
-- [Changelog](signal/CHANGELOG.md) — 0.10.1, its settings page recognised again on current OpenCode versions; 0.10.0, the Terminator1 theme and the theme hiding behind open pickers; 0.9.0, the same screens with far less work behind them and several fixes; 0.8.0, themes across the whole page with Signal alone; 0.7.0, the Starfield ship without Minimal Pond; 0.6.0, the Blood, Hyperjump and Starfield themes, settings in tabs and six more big numbers; 0.5.1, the animation loop no longer sleeps on its own screens and a cheaper render (0.5.0 moved to contract 1.22)
+- [Changelog](signal/CHANGELOG.md) — 0.10.2, macOS support; 0.10.1, its settings page recognised again on current OpenCode versions; 0.10.0, the Terminator1 theme and the theme hiding behind open pickers; 0.9.0, the same screens with far less work behind them and several fixes; 0.8.0, themes across the whole page with Signal alone; 0.7.0, the Starfield ship without Minimal Pond; 0.6.0, the Blood, Hyperjump and Starfield themes, settings in tabs and six more big numbers; 0.5.1, the animation loop no longer sleeps on its own screens and a cheaper render (0.5.0 moved to contract 1.22)
   and offline tests; 0.4.0, New session never pushes the composer down, the Rows setting and the Lava lamp theme;
   0.3.1, the 5-hour history widget; 0.3.0, the Go limits widgets; 0.2.1, the perf pass on the living field;
   0.2.0, the settings preview and the themes; 0.1.0, the first release.

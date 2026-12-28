@@ -1,11 +1,11 @@
 #:schema ./plugin.schema.json
 id = "signal"
 name = "Signal"
-version = "0.10.1"
+version = "0.10.2"
 contract = "1.22"
 authors = ["anak1n-twelf"]
 license = "MIT"
-os = ["windows", "linux"]
+os = ["windows", "linux", "macos"]
 # Rune default-denies privileged host capabilities. Signal asks for one, "shaders": its theme is painted
 # behind the page by a window shader of its own (page.js). Where shaders are not available the theme is
 # drawn inside Signal's block instead and everything else works. The rest is unprivileged: server access is
