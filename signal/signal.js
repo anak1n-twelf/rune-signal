@@ -1440,31 +1440,27 @@ function newSignal(env) {
 		const over = state.over;
 		if (over) {
 			// One opaque plate in the colour agreed with Pond, which draws the glass there.
-			return ui.box({ w: CELL_W + PLATE_PX * 2, radius: PLATE_RADIUS, fill: over.card, border: "border-weak", shadow: "floating", px: PLATE_PX, py: PLATE_PY }, [content]);
+			return ui.box({ w: CELL_W + PLATE_PX * 2, radius: PLATE_RADIUS, fill: over.card, border: "border-weak", shadow: "raised", px: PLATE_PX, py: PLATE_PY }, [content]);
 		}
 		const glassed = state.glass;
-		const lift = { pin: { left: 0, top: 0, right: 0, bottom: 0 }, radius: PLATE_RADIUS };
+		const dark = theme.IsDark();
+		// One rounded plate, never a lifted copy stacked on another box. The card uses the
+		// "raised" elevation, not "floating": Rune's floating shadow leaves a dark dotted
+		// hairline inside the right edge of wide rounded boxes on Windows.
 		// Dark themes lift the plate a step above the page; light ones stay paper white.
-		// Aurora takes the same step as a faint sheen on the glass.
-		if (glassed) {
-			if (glassed.sheen) {
-				lift.fill = glassed.sheen;
-			}
-		} else if (theme.IsDark()) {
-			lift.fill = "surface-hover";
-		}
-		return ui.box({ w: CELL_W + PLATE_PX * 2 }, [
-			ui.box({
-				pin: { left: 0, top: 0, right: 0, bottom: 0 },
+		return ui.box(
+			{
+				w: CELL_W + PLATE_PX * 2,
 				radius: PLATE_RADIUS,
-				fill: glassed ? glassed.fill : "bg-base",
-				opacity: glassed ? 1 : 0.86,
+				fill: glassed ? glassed.fill : dark ? "surface-hover" : "bg-base",
+				opacity: glassed ? 1 : dark ? 1 : 0.86,
 				border: glassed ? glassed.edge : "border-weak",
-				shadow: "floating",
-			}),
-			ui.box(lift),
-			ui.box({ px: PLATE_PX, py: PLATE_PY }, [content]),
-		]);
+				shadow: "raised",
+				px: PLATE_PX,
+				py: PLATE_PY,
+			},
+			[content],
+		);
 	}
 
 	function dialBlock(key, spec, value, sub, icon, title, caption, dim) {
@@ -1658,13 +1654,22 @@ function newSignal(env) {
 		return melts(p) ? lava(key, state.intensity, still, aspect, p.theme) : wash(key, state.intensity, still);
 	}
 
-	// The glass a card sits on: the theme's surface, mostly opaque, with a hairline edge.
+	// The glass a card sits on: the theme's surface, mostly opaque, with a hairline edge. The
+	// dark themes' faint white sheen is folded into the fill colour, keeping the card one box.
 	function glass() {
 		const base = parseHex(str(theme.Resolve("surface-1") || "#262626"));
+		const dark = theme.IsDark();
+		let rgba = hexA(base[0], base[1], base[2], dark ? 160 : 200);
+		if (dark) {
+			const under = 160 / 255;
+			const sheen = 12 / 255;
+			const alpha = sheen + under * (1 - sheen);
+			const mix = (v) => Math.round((255 * sheen + v * under * (1 - sheen)) / alpha);
+			rgba = hexA(mix(base[0]), mix(base[1]), mix(base[2]), Math.round(alpha * 255));
+		}
 		return {
-			fill: hexA(base[0], base[1], base[2], theme.IsDark() ? 160 : 200),
-			edge: theme.IsDark() ? hexA(255, 255, 255, 40) : hexA(0, 0, 0, 26),
-			sheen: theme.IsDark() ? hexA(255, 255, 255, 12) : null,
+			fill: rgba,
+			edge: dark ? hexA(255, 255, 255, 40) : hexA(0, 0, 0, 26),
 		};
 	}
 
@@ -3918,7 +3923,7 @@ function newSignal(env) {
 			props.fill = glassed ? glassed.fill : "bg-base";
 			props.opacity = glassed ? 1 : 0.86;
 			props.border = glassed ? glassed.edge : "border-weak";
-			props.shadow = "floating";
+			props.shadow = "raised";
 		}
 		return ui.box(props, [
 			ui.row({ w: "full", gap: 5, align: "center", justify: "center" }, [
