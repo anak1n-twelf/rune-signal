@@ -16,8 +16,8 @@ const M = {};
 M.KINDS = { aurora: 1, lava: 2, blood: 3, jump: 4, stars: 5, terminator1: 6 };
 // The starry sky is a scene with a beginning, in clock units: it starts over when its page opens
 // (from) and, with less motion, stands still at a moment when the ship is there (rest). SPAN is one
-// round, SECONDS what it lasts; the ship is in view between IN and OUT.
-M.SCENE = { from: 39.4, rest: 44, span: 26, seconds: 65, in: 1.5, out: 44 };
+// round, SECONDS what it lasts; the ship is in view between IN and OUT, and away about ten seconds.
+M.SCENE = { from: 39.4, rest: 44, span: 26, seconds: 65, in: 1.5, out: 55.9 };
 
 M.WGSL = `
 // Signal's light, painted here with the wallpaper instead of over the page: colour already times
@@ -62,10 +62,10 @@ fn mp_jump(uv: vec2<f32>, t: f32, aspect: f32) -> vec3<f32> {
     return min(sum, vec3<f32>(1.0, 1.0, 1.0));
 }
 // Where the ship is at s seconds into its visit: centre (xy), size (z, in window heights), alpha (w).
-// It drops out of hyperspace, drifts across and leaves the same way.
+// It drops out of hyperspace, drifts across and leaves the same way, then comes back after about ten seconds.
 fn mp_ship_at(s: f32, aspect: f32) -> vec4<f32> {
     let come = s - 1.5;
-    let go = max(s - 44.0, 0.0);
+    let go = max(s - 55.9, 0.0);
     if (come <= 0.0) { return vec4<f32>(0.0, 0.0, 1.0, 0.0); }
     let near = 1.0 - exp(-come * 3.6);
     let along = come * 0.0022 - 0.55 * (1.0 - near) + go * go * 5.0 + go * 0.2;
@@ -139,7 +139,7 @@ fn mp_stars(uv: vec2<f32>, t: f32, aspect: f32) -> vec3<f32> {
     let body = clamp(art.a, 0.0, 1.0) * ship.w;
     // The flash where it drops out of hyperspace, and the one it leaves behind.
     let come = max(s - 1.5, 0.0);
-    let go = max(s - 44.0, 0.0);
+    let go = max(s - 55.9, 0.0);
     let q = p - ship.xy;
     let on = dot(q, ahead);
     let w = dot(q, vec2<f32>(0.5, 0.87));

@@ -79,7 +79,7 @@ vivo y cristal en las tarjetas que la página deja ver. `Lava lamp` mantiene el 
 gotas de cera cálidas que suben, bajan y se funden. `Blood` (Sangre) se mueve igual, como un líquido rojo oscuro,
 espeso y con brillo húmedo. `Hyperjump` (Hipersalto) es el salto a la velocidad de la luz, en calma: las líneas
 no se mueven y un destello lento recorre cada una. `Starfield` (Cielo estrellado) es
-un cielo nocturno vivo donde una nave llega, lo cruza y se va. `Terminator1` es metal líquido: gotas de cromo que se
+un cielo nocturno vivo donde una nave lo cruza, se va y vuelve a los diez segundos. `Terminator1` es metal líquido: gotas de cromo que se
 funden y se separan sobre un charco, y de vez en cuando una forma se yergue de él y vuelve a fundirse.
 El tipo, los tamaños y la colocación son iguales en todos, así que cambiar de tema nunca mueve un widget.
 
@@ -113,7 +113,7 @@ Después abre **Settings › Extensions › Plugins**, activa **Signal** si est�
 si no aparece. Abre **Settings › Signal** para poner el nombre, la cifra central, los widgets, el fondo y el tema.
 
 Signal es un paquete solo de GUI: no tiene parte de servidor, ni dependencia de `@opencode/plugin`, ni skills aparte
-que copiar. El paquete incluye todos los módulos del plugin, los dos locales, la documentación y todas las imágenes
+que copiar. El paquete incluye todos los módulos del plugin, todos los locales (inglés, español y chino simplificado), la documentación y todas las imágenes
 bajo `signal/`.
 
 **Quitar el paquete**
@@ -262,7 +262,7 @@ preferencias en el store de plugins de Rune y solo pregunta al servidor de OpenC
 | `widgets.js` | Los veintidós widgets; cada uno es un `define({ ... })` con id, icono y render |
 | `prefs.js` | Valores por defecto, validación, nombres de color y lista de movimientos |
 | `utf8.js` | Solo JavaScript: longitudes y cortes en bytes (Psychoscript no tiene `Buffer`) |
-| `locales/` | Textos en inglés y español; cada clave nueva va en los dos archivos |
+| `locales/` | Textos en inglés, español y chino simplificado; cada clave nueva va en todos los archivos |
 | `tests/` | Comprobaciones offline: los módulos puros (`node tests/prefs.js`) y el plugin entero sobre un pequeño doble de Rune (`node tests/overhaul.js`) |
 | `docs/images/` | Las capturas de este README |
 
@@ -274,11 +274,11 @@ powershell -ExecutionPolicy Bypass -File dev/check.ps1
 ```
 
 Sin lanzar Rune, `node tests/prefs.js` comprueba los helpers de bytes, los valores por defecto y los límites de las
-preferencias, que los dos locales tengan las mismas claves, el contrato del manifiesto, la puerta de visibilidad por
+preferencias, que todos los locales tengan las mismas claves, el contrato del manifiesto, la puerta de visibilidad por
 ruta, el parser del historial horario y las filas con slider nativo; `node tests/overhaul.js` hace
 correr el plugin entero con un reloj movido a mano y comprueba lo que dibuja, pide y guarda. La CI además ejecuta `node --check` sobre cada módulo.
 No hay tests de UI automáticos: carga el plugin y mira las pantallas. Mantén los cambios pequeños y añade
-cada texto nuevo a los dos locales.
+cada texto nuevo a todos los locales.
 
 ## Contribuir
 

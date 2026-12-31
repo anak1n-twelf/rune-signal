@@ -75,7 +75,7 @@ reads as one calm surface.
 the cards the page shows through. `Lava lamp` keeps the glass and swaps the wash for warm wax blobs that rise,
 sink and melt together. `Blood` moves the same way, as a thick dark red liquid with a wet shine. `Hyperjump` is
 the jump to light speed, calm: the lines stand still and a slow glint runs out along each. `Starfield`
-is a living night sky where a ship arrives, crosses and leaves. `Terminator1` is liquid metal: chrome drops that melt
+is a living night sky where a ship crosses, leaves and comes back after about ten seconds. `Terminator1` is liquid metal: chrome drops that melt
 together and part over a pool, and now and then a shape stands up out of it and melts back.
 Type, sizes and placement are the same in all of them, and the living field is a setting of its own, so switching themes never moves
 a widget.

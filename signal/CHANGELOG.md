@@ -1,5 +1,21 @@
 # Changelog
 
+## 0.11.0 - 2026-12-30
+
+### Added
+
+- **Simplified Chinese.** Every string is translated (`locales/zh.json`), and the greeting and the streak fact are
+  written as whole phrases so Chinese puts the name and the count in its own order. Thanks to Rhys Zhang
+  ([#4](https://github.com/anak1n-twelf/rune-signal/pull/4)).
+
+### Fixed
+
+- **Cards no longer show a dark dotted hairline on their right edge on Windows.** They use the `raised` elevation
+  instead of `floating` and are drawn as one rounded plate, with the dark-theme sheen folded into the fill. Thanks to
+  Rhys Zhang ([#3](https://github.com/anak1n-twelf/rune-signal/pull/3)).
+- **`Starfield`'s ship takes a shorter break.** It still leaves and comes back, but stays away for about ten seconds
+  instead of about twenty-two.
+
 ## 0.10.3 - 2026-12-28
 
 ### Fixed

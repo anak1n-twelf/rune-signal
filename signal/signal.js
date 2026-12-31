@@ -2228,7 +2228,7 @@ function newSignal(env) {
 	}
 
 	// The ship over Signal's own sky, on the sky's clock. The block is redrawn twice a second: it fades
-	// in and out and drifts so slowly that no step shows.
+	// in and out and drifts so slowly that no step shows. It is away about ten seconds between visits.
 	const SHIP_W = 170;
 	function ship(still) {
 		const Art = require("./art"); // 120 KB of text: read only for this theme
@@ -2241,7 +2241,7 @@ function newSignal(env) {
 		const S = Light.SCENE;
 		const turn = still ? S.rest : state.sky.time;
 		const s = fmod((turn - S.from) / S.span + 8, 1) * S.seconds;
-		const seen = clamp((s - S.in) / 3, 0, 1) * clamp((S.out + 3 - s) / 3, 0, 1);
+		const seen = clamp((s - S.in) / 1, 0, 1) * clamp((S.out + 1 - s) / 1, 0, 1);
 		if (seen <= 0) {
 			return null;
 		}
