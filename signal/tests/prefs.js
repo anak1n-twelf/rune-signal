@@ -113,15 +113,15 @@ async function pageChecks() {
   await wait(50);
   check("everything is released at the end", () => assert.deepEqual([win, made], [null, { shader: 0, block: 0 }]));
 }
-check("every theme has a name in both locales", () => {
-  for (const f of ["en.json", "es.json"]) {
+check("every theme has a name in every locale", () => {
+  for (const f of ["en.json", "es.json", "zh.json"]) {
     const words = JSON.parse(fs.readFileSync(path.join(__dirname, "..", "locales", f), "utf8"));
     for (const id of prefs.THEMES) assert.ok(words["theme." + id], f + " " + id);
   }
 });
 check("the big number has a value and a name for every choice", () => {
   const Center = require("../center.js");
-  const words = ["en.json", "es.json"].map((f) => JSON.parse(fs.readFileSync(path.join(__dirname, "..", "locales", f), "utf8")));
+  const words = ["en.json", "es.json", "zh.json"].map((f) => JSON.parse(fs.readFileSync(path.join(__dirname, "..", "locales", f), "utf8")));
   const s = { today: { tokens: 5, count: 2, cost: 1 }, cur: { tokens: 50, count: 20, cost: 10 }, streak: 7 };
   let go = { status: "ready", remaining: 6, tightest: { key: "monthly" } };
   const asked = new Set();
@@ -145,7 +145,7 @@ check("resolve survives junk", () => {
 });
 check("empty states of recent, context and projects use their own keys", () => {
   const Widgets = require("../widgets.js");
-  const words = ["en.json", "es.json"].map((f) => JSON.parse(fs.readFileSync(path.join(__dirname, "..", "locales", f), "utf8")));
+  const words = ["en.json", "es.json", "zh.json"].map((f) => JSON.parse(fs.readFileSync(path.join(__dirname, "..", "locales", f), "utf8")));
   const empty = {
     recent: { today: { count: 0 }, recent: [] },
     context: { context: null },
@@ -177,6 +177,7 @@ check("locales have the same keys", () => {
   const load = (f) => JSON.parse(fs.readFileSync(path.join(__dirname, "..", "locales", f), "utf8"));
   const keys = (o, p = "") => Object.entries(o).flatMap(([k, v]) => typeof v === "object" ? keys(v, p + k + ".") : [p + k]);
   assert.deepEqual(keys(load("en.json")).sort(), keys(load("es.json")).sort());
+  assert.deepEqual(keys(load("en.json")).sort(), keys(load("zh.json")).sort());
 });
 check("manifest declares contract 1.22", () => {
   const toml = fs.readFileSync(path.join(__dirname, "..", "plugin.toml"), "utf8");

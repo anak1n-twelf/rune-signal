@@ -45,7 +45,7 @@ for file in "$plugin_dir"/*.js; do
 done
 
 # 3. The locales carry the same keys.
-EN="$plugin_dir/locales/en.json" ES="$plugin_dir/locales/es.json" node -e '
+EN="$plugin_dir/locales/en.json" ES="$plugin_dir/locales/es.json" ZH="$plugin_dir/locales/zh.json" node -e '
 const fs = require("fs");
 function keys(file) {
   const walk = (value, prefix) =>
@@ -55,16 +55,20 @@ function keys(file) {
   return walk(JSON.parse(fs.readFileSync(file, "utf8")), "").sort();
 }
 const en = keys(process.env.EN);
-const es = keys(process.env.ES);
-const missing = en.filter((key) => !es.includes(key));
-const extra = es.filter((key) => !en.includes(key));
-if (missing.length || extra.length) {
-  for (const key of missing) console.error("en.json only: " + key);
-  for (const key of extra) console.error("es.json only: " + key);
-  process.exit(1);
+let ok = true;
+for (const [name, file] of [["es.json", process.env.ES], ["zh.json", process.env.ZH]]) {
+  const other = keys(file);
+  const missing = en.filter((key) => !other.includes(key));
+  const extra = other.filter((key) => !en.includes(key));
+  if (missing.length || extra.length) {
+    ok = false;
+    for (const key of missing) console.error(name + " missing: " + key);
+    for (const key of extra) console.error(name + " only: " + key);
+  }
 }
+if (!ok) process.exit(1);
 console.log("dev/check.sh: locales match (" + en.length + " keys)");
-' || fail "en.json and es.json do not have the same keys"
+' || fail "en.json, es.json and zh.json do not have the same keys"
 
 # 4. Root package for `opencode plugin add`: name, version, export target and shipped files.
 node - "$repo_dir" <<'NODE'

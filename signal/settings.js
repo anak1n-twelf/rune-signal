@@ -43,7 +43,7 @@ function switchRow(view, env, key) {
 
 // A slot row gives back part of the host's padding, evenly, so its text stays centred (a fixed
 // height cut the bottom only and left the text on the line below). The wider select leaves room for the longest
-// widget name in either language ("Cuadrícula de actividad").
+// widget name in any language ("Cuadrícula de actividad").
 const COMPACT_TRIM = -10;
 const COMPACT_SELECT_W = 240;
 

@@ -1,7 +1,7 @@
 // The big number in the middle of the hero: what it says for each choice in Prefs.CENTERS, and the
 // span ("today" or "week") the short facts under it talk about. Pure, so it is tested without Rune.
 //
-// To add one: a case here, its id in Prefs.CENTERS and its `center.<id>` name in both locales.
+// To add one: a case here, its id in Prefs.CENTERS and its `center.<id>` name in every locale.
 
 const M = {};
 

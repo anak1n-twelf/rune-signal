@@ -111,7 +111,7 @@ the plugin. On first start, confirm Signal when OpenCode Desktop asks for its ca
 not appear. Open **Settings › Signal** to set the name, the centre number, the widgets, the background and the theme.
 
 Signal is a GUI-only package: it has no server part, no `@opencode/plugin` dependency and no separate skills to copy.
-The package includes every plugin module, both locales, the documentation and every image under `signal/`.
+The package includes every plugin module, every locale (English, Spanish and Simplified Chinese), the documentation and every image under `signal/`.
 
 **Remove the package**
 
@@ -259,7 +259,7 @@ preferences in Rune's plugin store, and asks only the OpenCode server your tab w
 | `widgets.js` | The twenty-two widget blocks; each one is a `define({ ... })` with an id, an icon and a render |
 | `prefs.js` | Defaults, validation, colour names and motion list |
 | `utf8.js` | JavaScript only: byte lengths and cuts (Psychoscript has no `Buffer`) |
-| `locales/` | English and Spanish strings; add every new key to both files |
+| `locales/` | English, Spanish and Simplified Chinese strings; add every new key to every file |
 | `tests/` | Offline checks: the pure modules (`node tests/prefs.js`) and the whole plugin on a small stand-in for Rune (`node tests/overhaul.js`) |
 | `docs/images/` | The screenshots in this README |
 
@@ -271,11 +271,11 @@ powershell -ExecutionPolicy Bypass -File dev/check.ps1
 ```
 
 Without launching Rune, `node tests/prefs.js` checks the byte-length helpers, the preference defaults and clamps,
-that both locales carry the same keys, the manifest contract, the route visibility gate, the hourly history parser
+that every locale carries the same keys, the manifest contract, the route visibility gate, the hourly history parser
 and the native slider rows; `node tests/overhaul.js` runs the whole plugin on a clock moved by hand and checks what it
 draws, asks and stores. CI also runs `node --check` over every module. There are no automated UI
 tests: load the plugin and look at the screens. Keep changes small and add every
-user-facing string to both locales.
+user-facing string to every locale.
 
 ## Contributing
 

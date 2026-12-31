@@ -310,7 +310,7 @@ define({
 		return k.card({
 			icon: k.widget.icon,
 			title: k.t(k.widget.title),
-			body: ui.col({ gap: 10, align: "center" }, [k.big(String(s.streak) + "d"), ui.row({ gap: 3 }, cells)]),
+			body: ui.col({ gap: 10, align: "center" }, [k.big(k.t("signal.streakValue", { count: s.streak })), ui.row({ gap: 3 }, cells)]),
 			caption: k.t("signal.best", { count: s.best }),
 		});
 	},
