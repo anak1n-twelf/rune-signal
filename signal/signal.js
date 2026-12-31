@@ -1201,7 +1201,7 @@ function newSignal(env) {
 			return p.titleText;
 		}
 		if (p.userName !== "") {
-			return t("greeting." + timeOfDay(hour)) + ", " + p.userName;
+			return t("greeting.withName", { greeting: t("greeting." + timeOfDay(hour)), name: p.userName });
 		}
 		return i18n.Date(now(), "monthDay");
 	}
@@ -1529,7 +1529,7 @@ function newSignal(env) {
 	// `ink` is the e-ink look the plugin shipped with, unchanged. `aurora` changes surfaces
 	// only: a colour wash under the living field and glass cards the page shows through. Type,
 	// sizes and placement are identical in both, so switching never moves a widget. To add a
-	// theme, add its id to Prefs.THEMES and its name to both locales, then branch here and in
+	// theme, add its id to Prefs.THEMES and its name to every locale, then branch here and in
 	// `wash`.
 
 	const AURORA = [parseHex("#A78BFA"), parseHex("#22D3EE"), parseHex("#2DD4BF")];
@@ -3580,12 +3580,11 @@ function newSignal(env) {
 			if (facts.length > 0 && p.separators) {
 				facts.push(ui.text("/", { size: sizes.factSize, mono: true, color: "text-faint", noWrap: true }));
 			}
-			facts.push(
-				ui.row({ gap: sizes.factGap, align: "center" }, [
-					ui.text(value, { size: sizes.factSize, weight: "medium", mono: true, tabular: true, color: INK, opacity: 0.75, noWrap: true }),
-					ui.text(name, { size: sizes.factSize, mono: true, color: "text-muted", noWrap: true }),
-				]),
-			);
+			const parts = [ui.text(value, { size: sizes.factSize, weight: "medium", mono: true, tabular: true, color: INK, opacity: 0.75, noWrap: true })];
+			if (name !== "") {
+				parts.push(ui.text(name, { size: sizes.factSize, mono: true, color: "text-muted", noWrap: true }));
+			}
+			facts.push(ui.row({ gap: sizes.factGap, align: "center" }, parts));
 		}
 		const week = centerNow.span === "week";
 		const span = week ? s.cur : s.today;
@@ -3593,7 +3592,8 @@ function newSignal(env) {
 			fact(String(span.count), t("signal.factSessions"));
 		}
 		if (s.streak > 0 && centerNow.hides !== "streak") {
-			fact(String(s.streak) + "d", t("signal.factStreak"));
+			// One translated phrase, so each language puts the count and "streak" in its own order.
+			fact(t("signal.streakFact", { count: s.streak }), "");
 		}
 		if (span.cost > 0 && centerNow.hides !== "cost") {
 			fact(money(span.cost), t(week ? "signal.factSpent" : "signal.factCost"));

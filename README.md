@@ -104,7 +104,7 @@ enable **Signal** if it is off, and set it up in **Settings › Signal**: the na
 the background and the theme.
 
 Signal is GUI-only: the package has no server part, no `@opencode/plugin` dependency and no skills to copy by hand.
-It includes the plugin modules, both locales and every image under `signal/`, and needs only the network to install.
+It includes the plugin modules, every locale (English, Spanish and Simplified Chinese) and every image under `signal/`, and needs only the network to install.
 
 **Coming from a zip or a manual copy?** Remove `%APPDATA%\rune-opencode\plugins\signal` (Linux:
 `~/.local/share/rune-opencode/plugins/signal`, macOS: `~/Library/Application Support/rune-opencode/plugins/signal`) before installing the package, and remove any `--plugin-dir` pointing
@@ -182,7 +182,7 @@ add a second copy.
 | `signal/backdrop.js` | The link with Minimal Pond: what Signal hands over while a wallpaper is on |
 | `signal/prefs.js` | Defaults, validation, and the colour and motion lists |
 | `signal/utf8.js` | JavaScript only: byte lengths and cuts for the name and headline budgets |
-| `signal/locales/` | English and Spanish strings; every key goes in both files |
+| `signal/locales/` | English, Spanish and Simplified Chinese strings; every key goes in every file |
 | `signal/docs/images/` | The screenshots used in this README |
 | `signal/tests/prefs.js` | Offline checks for the UTF-8 helpers, preferences and locale parity |
 | `signal/CHANGELOG.md` | Every release, from 0.1.0 to 0.10.3 |
@@ -212,7 +212,7 @@ powershell -ExecutionPolicy Bypass -File dev/check.ps1
 
 On any POSIX shell, `sh dev/check.sh` checks the manifest, every `.js` module and the locale keys without
 launching Rune; `node signal/tests/prefs.js` runs the offline unit checks. There are no automated UI tests: load
-the plugin and look at the screens. Keep changes small and add every user-facing string to both locales.
+the plugin and look at the screens. Keep changes small and add every user-facing string to every locale.
 
 ## License
 
